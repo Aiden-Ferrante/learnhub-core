@@ -90,10 +90,10 @@ def api_engagement(body: dict = Body(default=None)) -> JSONResponse:
 # "nothing due". They carry a status like every other router now.
 
 @router.get("/api/review-calendar")
-def api_review_calendar(days: int = Query(60, ge=1, le=365)) -> JSONResponse:
+def api_review_calendar(days: int = Query(60, ge=1, le=365), tz: int = Query(0, ge=-840, le=840)) -> JSONResponse:
     """Whole-library review calendar: per-day due counts (per course, per item type) over
     the horizon, plus the overdue pile. Powers the /study planner."""
-    data = build_review_calendar(days=days)
+    data = build_review_calendar(days=days, tz_offset_min=tz)
     return JSONResponse(data, status_code=503 if data.get("error") else 200)
 
 

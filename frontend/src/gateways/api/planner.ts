@@ -46,7 +46,9 @@ export type ReviewCalendar = {
 }
 
 export async function fetchReviewCalendar(days = 60, signal?: AbortSignal): Promise<ReviewCalendar> {
-  const res = await fetch(`/api/learn/review-calendar?days=${days}`, { signal, cache: 'no-store' })
+  // Days are bucketed on the browser's clock (v0.33.0); the engine defaults to UTC days.
+  const tz = new Date().getTimezoneOffset()
+  const res = await fetch(`/api/learn/review-calendar?days=${days}&tz=${tz}`, { signal, cache: 'no-store' })
   return parseJsonResponse<ReviewCalendar>(res)
 }
 

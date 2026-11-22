@@ -31,7 +31,7 @@ const linkClass = (active: boolean) =>
     active ? "font-medium text-foreground" : "text-muted-foreground hover:text-ink-accent",
   )
 
-/** The persistent top nav (docs/ui-spec.md §2): Library · Plan (with the library-wide due
+/** The persistent top nav (docs/ui-spec.md §2): Library · Calendar (with the library-wide due
  *  badge) · Admin ▾ (Upload, Process, Kit). The badge reads qk.studyDebt(7), the same
  *  cache entry every grade invalidates, so it updates as soon as a review lands. */
 export function AppNav() {
@@ -52,13 +52,13 @@ export function AppNav() {
         <span className="hidden sm:inline">Library</span>
       </Link>
       <Link
-        href="/study"
-        title={dueNow > 0 ? `Plan · ${dueNow} due` : "Plan"}
-        aria-current={isUnder(pathname, "/study") ? "page" : undefined}
-        className={linkClass(isUnder(pathname, "/study"))}
+        href="/calendar"
+        title={dueNow > 0 ? `Calendar · ${dueNow} due` : "Calendar"}
+        aria-current={(isUnder(pathname, "/calendar") || isUnder(pathname, "/study")) ? "page" : undefined}
+        className={linkClass((isUnder(pathname, "/calendar") || isUnder(pathname, "/study")))}
       >
         <CalendarCheck2 className="h-3.5 w-3.5" />
-        <span className="hidden sm:inline">Plan</span>
+        <span className="hidden sm:inline">Calendar</span>
         {dueNow > 0 && (
           <span
             aria-live="polite"

@@ -70,9 +70,11 @@ def _shape_items(bucket: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def build_review_calendar(days: int = 60) -> dict[str, Any]:
+def build_review_calendar(days: int = 60, tz_offset_min: int = 0) -> dict[str, Any]:
     """Per-day due load across ALL courses for the next ``days`` days, plus the overdue
-    ("due now") pile. Days with nothing due are omitted — the frontend lays out the grid."""
+    ("due now") pile. Days with nothing due are omitted — the frontend lays out the grid.
+    ``tz_offset_min`` is the browser's ``Date.getTimezoneOffset()`` (minutes behind UTC), so
+    days are bucketed on the learner's own calendar; 0 keeps UTC days (v0.33.0)."""
     now = time.time()
     horizon = now + max(1, days) * 86400.0
     try:
@@ -125,7 +127,7 @@ def build_review_calendar(days: int = 60) -> dict[str, Any]:
         if r["due"] <= now:
             _add(due_now, doc, titles[doc], item_type, item)
         else:
-            day = time.strftime("%Y-%m-%d", time.gmtime(r["due"]))
+            day = time.strftime("%Y-%m-%d", time.gmtime(r["due"] - tz_offset_min * 60))
             _add(by_day.setdefault(day, _bucket()), doc, titles[doc], item_type, item)
 
     return {

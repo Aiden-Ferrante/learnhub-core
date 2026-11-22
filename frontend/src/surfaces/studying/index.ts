@@ -1,4 +1,4 @@
-/** Studying — the learning loop on screen: the review queue, the chapter walk, the planner.
+/** Studying — the learning loop on screen: the review queue, the chapter walk, Learn mode.
  *
  *  This file is the surface's HUB: the only legal import surface from outside.
  *  The loop has exactly two graded activities — skeleton recall (chapter walk) and
@@ -9,7 +9,8 @@
  *  Depends on: concepts (display primitives), library (heatmap), processing (documents),
  *  reading (figures), gateways/, kit/. */
 
-export { StudyPlanner } from "@/surfaces/studying/study-planner"
+export { SessionsSheet } from "@/surfaces/studying/planner-sessions"
+export { ManualSessionDialog } from "@/surfaces/studying/manual-session-dialog"
 export { ChapterWalk } from "@/surfaces/studying/chapter-walk"
 export { SkeletonPractice } from "@/surfaces/studying/skeleton-practice"
 export { LessonPanel } from "@/surfaces/studying/lesson-panel"

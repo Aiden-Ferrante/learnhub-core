@@ -25,7 +25,7 @@ export function useChapterList(
   const chapters = useMemo(
     () =>
       data && !data.error && data.chapters?.length
-        ? data.chapters.map((c) => ({ key: c.key, title: c.title }))
+        ? data.chapters.map((c) => ({ key: c.key, title: c.title, label: c.label }))
         : fallback,
     [data, fallback],
   )

@@ -72,6 +72,7 @@ function CourseCrumbs() {
   })
 
   if (segments[0] === "programs" && segments[1]) return <ProgramCrumbs segments={segments} />
+  if (segments[0] === "calendar" && segments[1] === "exam") return <CrumbTrail crumbs={[{ label: "Calendar", href: "/calendar" }, { label: "Plan to an exam" }]} />
   if (segments[0] === "search") return <SearchCrumbs segments={segments} q={search.get("q")} name={search.get("name")} />
   if (!onCourse) return null
 

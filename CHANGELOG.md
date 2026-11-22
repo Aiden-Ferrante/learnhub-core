@@ -7,6 +7,16 @@ commit.
 
 ## [Unreleased]
 
+### Added
+- **Calendar** replaces Plan (`/calendar`; `/study` redirects). It has three views:
+  - **Month:** review load per day against a daily budget, planned work, studied days, and a panel for the selected day.
+  - **Week:** seven days, plus a daily budget and a new-concepts-a-day setting.
+  - **Day:** the day's plan with Start, plus what you did, the heatmap and your sessions.
+- **Plan to an exam** (`/calendar/exam`): spreads unstudied chapters (read, then learn) up to the exam
+  date, warns when it is tight, and shows each chapter's readiness. Plans and exams are saved in the
+  `calendar` user setting.
+- `/api/review-calendar?tz=` buckets due days on the learner's clock.
+
 ## [0.32.0] — 2026-11-21 — Learn mode, programs, tags, search, four-part repo
 
 ### Added
