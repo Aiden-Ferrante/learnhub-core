@@ -16,6 +16,21 @@ commit.
   date, warns when it is tight, and shows each chapter's readiness. Plans and exams are saved in the
   `calendar` user setting.
 - `/api/review-calendar?tz=` buckets due days on the learner's clock.
+- **TOC structure check** (`/api/document/structure-check?doc=`, and a `check:` line in every
+  conversion's decision log): verdict ok/check from chapters vs pages, the share of sections with
+  their own text, oversized and unmatched blocks.
+
+### Fixed
+- **Parts without "Part" in the title** are recognised by shape (a long book with few top-level
+  entries, each holding chapters with sections). Deep Learning with PyTorch: 4 chapters → 15.
+- **Chapters that arrived as one block** are cut at their sections' bold or italic headings, so
+  each section has its own text. Sections with text: Mathematics for ML 0% → 100%, Linear
+  Algebra Done Right 3% → 96%.
+- Front/back matter now also hides About this book, Photo Credits, Symbol Index, Colophon, Back
+  Cover and Afterword (Linear Algebra: 12 chapters → 9).
+- Course status counted hidden front matter and Part headers as chapters ("0/18 chapters").
+- `engine/scripts/restructure_outlines.py` applies the parts and split repairs to stored books in
+  place; the split refuses any book with study data tied to it.
 
 ## [0.32.0] — 2026-11-21 — Learn mode, programs, tags, search, four-part repo
 

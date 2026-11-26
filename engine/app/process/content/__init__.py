@@ -57,7 +57,7 @@ from app.process.content.find import keyword_search
 from app.process.content.math_markdown import normalize_math_in_markdown, replacement_char_ratio
 from app.process.content.scope import SectionExtractInput, load_section_blocks, scope_blocks, scope_section_keys
 from app.process.content.sections import clean_heading_markup
-from app.process.content.store import fetch_outline, fetch_section_content, persist_document
+from app.process.content.store import fetch_outline, fetch_section_content, persist_document, structure_check
 from app.process.content.toc_controller import TocResolution, resolve_toc
 from app.process.content.toc_tree import get_toc_tree
 from app.process.content.versions import (
@@ -97,6 +97,7 @@ __all__ = [
     "fetch_elements",
     "fetch_latest_document",
     "fetch_outline",
+    "structure_check",
     "fetch_section_content",
     "fetch_structure_entries",
     "figure_path",

@@ -43,6 +43,7 @@ from app.process.content import (
     set_main_version,
     source_id_of,
     stale_sections,
+    structure_check,
     unplaced_blocks,
 )
 from app.supplemental.media import remove_audiobooks
@@ -163,6 +164,17 @@ def api_outline(doc: str | None = None) -> JSONResponse:
     """The document's outline only (no markdown) — chapter list for the reader."""
     data = fetch_outline(doc)
     return JSONResponse(data, status_code=503 if data.get("error") else 200)
+
+
+@router.get("/api/document/structure-check")
+def api_structure_check(doc: str | None = None) -> JSONResponse:
+    """Is this book's structure usable? Chapter count against pages, how many sections have
+    their own text, oversized and unmatched blocks: verdict ok | check, with warnings."""
+    d = resolve_doc_id(doc)
+    if not d:
+        return JSONResponse({"error": "no such document"}, status_code=404)
+    data = structure_check(d)
+    return JSONResponse(data, status_code=404 if data.get("error") else 200)
 
 
 @router.get("/api/document/pdf")

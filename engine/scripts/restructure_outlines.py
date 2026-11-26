@@ -44,10 +44,13 @@ for _cand in (os.path.join(os.path.dirname(__file__), ".."), "/app", "."):
 
 from app.gateways.db import db  # noqa: E402
 from app.process.content.store import _structure_rows  # noqa: E402
+from app.process.content.sections import SectionBlock  # noqa: E402
 from app.process.content.toc_controller import (  # noqa: E402
     HIDE_PART,
     curate_outline,
+    demote_part_containers,
     nest_flat_sections,
+    split_coarse_blocks,
 )
 
 _CONTAINER_PREFIX = re.compile(
@@ -87,6 +90,9 @@ def plan_doc(conn, doc_id: str, page_count: int) -> tuple[list[dict], list[str]]
         for r in stored
     ]
     parts = {r["section_key"]: HIDE_PART for r in stored if r["hidden_reason"] == HIDE_PART}
+    # Parts by shape (v0.33.x): titled parts were demoted at ingest; shapeless ones were not.
+    entries, shape_parts, _ = demote_part_containers(entries, page_count)
+    parts.update(shape_parts)
     entries, _ = nest_flat_sections(entries)
     hidden = {**curate_outline(entries, set(parts)), **parts}
     rows = {r["id"]: r for r in _structure_rows(doc_id, entries, page_count, hidden=hidden)}
@@ -167,6 +173,70 @@ def apply_rekey(conn, doc_id: str, rk: dict) -> None:
     conn.execute("DELETE FROM raw_structure WHERE id = %s", (old_id,))
 
 
+# The split pass: a block that swallowed TOC sections is cut at their bold headings, so
+# each section gets its own text. It rewrites raw_content (block keys are doc__order), so it
+# refuses any book with study data tied to the document; those need a re-convert decision.
+_STUDY_TABLES = (("ext_concepts", "doc_id"), ("concept_reviews", "doc_id"), ("study_events", "doc"),
+                 ("chapter_progress", "doc_id"), ("exam_packs", "doc_id"), ("ext_skeleton", "doc_id"),
+                 ("ext_guides", "doc_id"), ("ext_orient", "doc_id"))
+
+
+def plan_split(conn, doc_id: str) -> tuple[list[SectionBlock] | None, str | None]:
+    """(new blocks or None, why the split may not be applied)."""
+    entries = [
+        {"sectionKey": r["section_key"], "numberKey": r["number_label"], "title": r["title"],
+         "listDepth": r["depth"], "page": r["page_start"]}
+        for r in conn.execute('SELECT section_key, number_label, title, depth, page_start FROM raw_structure '
+                              'WHERE doc_id = %s ORDER BY "order"', (doc_id,)).fetchall()
+    ]
+    rows = conn.execute('SELECT section_key, heading, level, number_key, "order", markdown, page_start, '
+                        'page_end FROM raw_content WHERE doc_id = %s ORDER BY "order"', (doc_id,)).fetchall()
+    blocks = [SectionBlock(r["section_key"], r["heading"], r["level"], r["number_key"], r["order"],
+                           r["markdown"] or "", r["page_start"], r["page_end"]) for r in rows]
+    keys = {e["sectionKey"] for e in entries}
+    new, _, _ = split_coarse_blocks(entries, blocks, {b.order: b.section_key for b in blocks
+                                                      if b.section_key in keys})
+    if new is None:
+        return None, None
+    held = [t for t, col in _STUDY_TABLES
+            if conn.execute(f"SELECT 1 FROM {t} WHERE {col} = %s LIMIT 1", (doc_id,)).fetchone()]
+    versions = conn.execute("SELECT count(*) AS n FROM raw_documents WHERE source_id = "
+                            "(SELECT source_id FROM raw_documents WHERE key = %s)", (doc_id,)).fetchone()
+    if (versions["n"] if isinstance(versions, dict) else versions[0]) > 1:
+        held.append("custom versions")
+    return new, (f"has study data ({', '.join(held)})" if held else None)
+
+
+def apply_split(conn, doc_id: str, blocks: list[SectionBlock]) -> None:
+    sid = {r["section_key"]: r["id"] for r in conn.execute(
+        "SELECT id, section_key FROM raw_structure WHERE doc_id = %s", (doc_id,)).fetchall()}
+    conn.execute("DELETE FROM raw_content WHERE doc_id = %s", (doc_id,))  # version_blocks cascade
+    for b in blocks:
+        key = f"{doc_id}__{b.order}"
+        conn.execute(
+            'INSERT INTO raw_content (key, doc_id, section_key, heading, level, number_key, "order", '
+            "markdown, char_count, page_start, page_end) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (key, doc_id, b.section_key, b.heading, b.level, b.number_key, b.order, b.markdown,
+             len(b.markdown or ""), b.page_start, b.page_end))
+        conn.execute('INSERT INTO version_blocks (version_id, content_key, structure_id, "order") '
+                     "VALUES (%s,%s,%s,%s)", (doc_id, key, sid.get(b.section_key), b.order))
+    # Figures follow their page into the section that now holds it (the converter's rule).
+    paged = sorted((b for b in blocks if b.page_start is not None), key=lambda b: (b.page_start, b.order))
+    for e in conn.execute("SELECT key, page FROM raw_elements WHERE doc_id = %s AND page IS NOT NULL",
+                          (doc_id,)).fetchall():
+        chosen = None
+        for b in paged:
+            if b.page_start <= e["page"]:
+                chosen = b
+            else:
+                break
+        if chosen:
+            conn.execute("UPDATE raw_elements SET section_key = %s, structure_id = %s WHERE key = %s",
+                         (chosen.section_key, sid.get(chosen.section_key), e["key"]))
+    conn.execute("UPDATE raw_documents SET section_count = %s, last_updated = now() WHERE key = %s",
+                 (len(blocks), doc_id))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true")
@@ -178,7 +248,8 @@ def main() -> int:
         for doc_id, name, page_count in _docs(conn):
             updates, problems = plan_doc(conn, doc_id, page_count)
             rekeys = plan_rekeys(conn, doc_id)
-            if not updates and not problems and not rekeys:
+            split, held = plan_split(conn, doc_id)
+            if not updates and not problems and not rekeys and split is None:
                 continue
             failing += 1
             print(f"\n== {name[:70]}  ({doc_id})  {len(updates)} node(s) change, "
@@ -193,6 +264,8 @@ def main() -> int:
                 print(f"   {u['title'][:55]:55}  {change}")
             for p in problems:
                 print(f"   STILL WRONG: {p}")
+            if split is not None:
+                print(f"   split: content blocks → {len(split)}" + (f"  NOT APPLIED: {held}" if held else ""))
             if args.apply and updates:
                 with conn.transaction():
                     for u in updates:
@@ -207,6 +280,10 @@ def main() -> int:
                     for rk in rekeys:
                         apply_rekey(conn, doc_id, rk)
                 print("   re-keyed")
+            if args.apply and split is not None and not held:
+                with conn.transaction():
+                    apply_split(conn, doc_id, split)
+                print("   split applied")
 
     if args.check:
         print(f"\ncheck-outlines: {failing} document(s) {'fail' if failing else 'clean'}")

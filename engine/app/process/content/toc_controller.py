@@ -145,6 +145,9 @@ class TocResolution:
     # orphan Part containers). Stored per node (raw_structure.hidden_reason) so read-time
     # tree assembly filters by flag — the heuristics run once, here, logged.
     hidden: dict[str, str] = field(default_factory=dict)
+    # The blocks to persist when a stage changed them (``split`` cuts a coarse block at the
+    # TOC sections it swallowed). None = persist the caller's blocks unchanged.
+    blocks: list[SectionBlock] | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -180,10 +183,12 @@ _FRONT_BACK_EXACT = {
     "table of contents", "brief table of contents", "contents", "index",
     "about the author", "about the authors", "acknowledgments", "acknowledgements",
     "notation", "list of figures", "list of tables", "revision history",
-    "preface", "foreword", "epilogue", "contributors", "other books you may enjoy",
+    "preface", "foreword", "epilogue", "about this book", "contributors", "other books you may enjoy",
     "bibliography", "glossary", "references", "about the cover illustration",
+    "photo credits", "symbol index", "subject index", "author index", "credits", "back cover",
+    "afterword",
 }
-_FRONT_BACK_PREFIX = ("praise for", "revision history for", "about the author", "preface ")
+_FRONT_BACK_PREFIX = ("praise for", "revision history for", "about the author", "preface ", "colophon")
 _TOC_NUMERIC_KEY = re.compile(r"^toc:\d+(?:\.\d+)*$")
 
 
@@ -204,11 +209,52 @@ _PART_TITLE_RE = re.compile(
 )
 
 
-def demote_part_containers(entries: list[dict]) -> tuple[list[dict], dict[str, str], str | None]:
+# Parts by SHAPE, for books whose parts carry no "Part" in the title (Deep Learning with
+# PyTorch: "Core PyTorch", "Deployment", 2026-11-26). A part holds chapters, and chapters
+# hold sections, so a part's children mostly have children of their own. It only fires on
+# a long book with few top-level entries, where reading parts as chapters is the likelier
+# mistake: a 500-page book with 4 chapters is a book with parts.
+SHAPE_PARTS_MAX_TOPS = 6
+SHAPE_PARTS_MIN_PAGES = 200
+SHAPE_PARTS_MIN = 2
+
+
+def _subtree_end(entries: list[dict], i: int) -> int:
+    depth = int(entries[i].get("listDepth") or 0)
+    j = i + 1
+    while j < len(entries) and int(entries[j].get("listDepth") or 0) > depth:
+        j += 1
+    return j
+
+
+def _part_shaped(entries: list[dict], page_count: int | None) -> set[int]:
+    """Indexes of depth-0 entries that are parts by shape, or an empty set."""
+    if (page_count or 0) < SHAPE_PARTS_MIN_PAGES:
+        return set()
+    tops = [i for i, e in enumerate(entries)
+            if int(e.get("listDepth") or 0) == 0 and not _is_front_back_title(e.get("title") or "")]
+    if len(tops) > SHAPE_PARTS_MAX_TOPS:
+        return set()
+    parts: set[int] = set()
+    for i in tops:
+        end = _subtree_end(entries, i)
+        kids = [j for j in range(i + 1, end) if int(entries[j].get("listDepth") or 0) == 1]
+        if not kids:
+            continue
+        with_own = sum(1 for j in kids if j + 1 < end and int(entries[j + 1].get("listDepth") or 0) > 1)
+        if with_own * 2 >= len(kids):
+            parts.add(i)
+    return parts if len(parts) >= SHAPE_PARTS_MIN else set()
+
+
+def demote_part_containers(
+    entries: list[dict], page_count: int | None = None,
+) -> tuple[list[dict], dict[str, str], str | None]:
     """(entries', hidden, log line). Depth-0 part-titled entries with children are
     flagged ``part-container`` (kept in the stored structure, hidden from the
     syllabus like curated front matter) and every entry in their subtree moves up
-    one level. Books without parts pass through untouched (same list object)."""
+    one level. With no part-titled entries, parts are recognised by shape (see
+    ``_part_shaped``). Books without parts pass through untouched (same list object)."""
     part_idx: set[int] = set()
     for i, e in enumerate(entries):
         if int(e.get("listDepth") or 0) != 0:
@@ -216,6 +262,10 @@ def demote_part_containers(entries: list[dict]) -> tuple[list[dict], dict[str, s
         has_children = i + 1 < len(entries) and int(entries[i + 1].get("listDepth") or 0) > 0
         if has_children and _PART_TITLE_RE.match(e.get("title") or ""):
             part_idx.add(i)
+    by_shape = False
+    if not part_idx:
+        part_idx = _part_shaped(entries, page_count)
+        by_shape = bool(part_idx)
     if not part_idx:
         return entries, {}, None
 
@@ -232,7 +282,8 @@ def demote_part_containers(entries: list[dict]) -> tuple[list[dict], dict[str, s
         else:
             out.append({**e, "listDepth": depth - 1} if in_part else e)
     titles = "; ".join((entries[i].get("title") or entries[i].get("sectionKey")) for i in sorted(part_idx))
-    log = f"parts: demoted {len(part_idx)} container(s) ({titles}); nested sections promoted one level"
+    how = " by shape (few top-level entries, each holding chapters with sections)" if by_shape else ""
+    log = f"parts: demoted {len(part_idx)} container(s){how} ({titles}); nested sections promoted one level"
     return out, hidden, log
 
 
@@ -447,7 +498,7 @@ def resolve_toc(
 
     # stage: parts — promote chapters out of "Part N" containers (see the stage
     # comment above demote_part_containers). No-op for part-less books.
-    canonical, part_hidden, part_log = demote_part_containers(canonical)
+    canonical, part_hidden, part_log = demote_part_containers(canonical, page_count)
     if part_log:
         decisions.append(part_log)
 
@@ -470,12 +521,15 @@ def resolve_toc(
     if block_map:
         route = derived_route or ROUTE_BOOKMARKS
         decisions.append(f"reconcile: {len(block_map)}/{len(blocks)} blocks matched")
+        new_blocks, block_map, split_log = split_coarse_blocks(canonical, blocks, block_map)
+        if split_log:
+            decisions.append(split_log)
         hidden = {**_curate_logged(canonical, decisions, part_hidden), **part_hidden}
         decisions.append(f"route: {route}")
-        return TocResolution(route, quality, canonical, block_map, decisions, hidden)
+        return _checked(TocResolution(route, quality, canonical, block_map, decisions, hidden, new_blocks), blocks, page_count)
 
     entries = normalize_outline(raw, blocks)
-    entries, np_hidden, np_log = demote_part_containers(entries)
+    entries, np_hidden, np_log = demote_part_containers(entries, page_count)
     if np_log:
         decisions.append(np_log)
     entries, nest_log = nest_flat_sections(entries)
@@ -488,7 +542,168 @@ def resolve_toc(
     )
     hidden = {**_curate_logged(entries, decisions, np_hidden), **np_hidden}
     decisions.append(f"route: {route}")
-    return TocResolution(route, quality, entries, {}, decisions, hidden)
+    return _checked(TocResolution(route, quality, entries, {}, decisions, hidden), blocks, page_count)
+
+
+# --------------------------------------------------------------------------- #
+# stage: split — the converter sometimes misses a book's section headings and sets them
+# as bold body text, so a whole chapter arrives as one block while the bookmarks list its
+# sections (Mathematics for ML: 104 TOC entries, 33 blocks, 2026-11-26). Every section then
+# has no text of its own, and anything that reads a section reads the whole chapter's
+# start. The split cuts such a block at the lines that ARE those sections' headings.
+# Only entries with no block of their own are looked for, only inside the block that
+# holds them (the one mapped to the entry before them), and only in outline order, so a
+# later mention of a title in the body cannot cut the block early.
+# --------------------------------------------------------------------------- #
+_SPLIT_MAX_LINE = 160
+_MARKUP = re.compile(r"[*_`#>]+")
+
+
+_QUOTES = str.maketrans({"\u2019": "'", "\u2018": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-"})
+
+
+def _line_norm(s: str) -> str:
+    return re.sub(r"\s+", " ", _MARKUP.sub(" ", (s or "").translate(_QUOTES))).strip().lower()
+
+
+def split_coarse_blocks(
+    entries: list[dict], blocks: list[SectionBlock], block_map: dict[int, str],
+) -> tuple[list[SectionBlock] | None, dict[int, str], str | None]:
+    """(blocks', block_map', log line). Returns (None, block_map, None) when nothing split.
+    New blocks are renumbered in reading order; block_map is rebuilt to match."""
+    pos = {e["sectionKey"]: i for i, e in enumerate(entries)}
+    mapped = {block_map[b.order] for b in blocks if b.order in block_map}
+    out: list[tuple[SectionBlock, str | None]] = []
+    cuts = 0
+    for bi, b in enumerate(blocks):
+        key = block_map.get(b.order)
+        if key is None or key not in pos:
+            out.append((b, key))
+            continue
+        # The entries this block's text may hold: after its own entry, up to the next one
+        # that has a block of its own.
+        wanted: list[dict] = []
+        for e in entries[pos[key] + 1:]:
+            if e["sectionKey"] in mapped:
+                break
+            wanted.append(e)
+        lines = (b.markdown or "").split("\n")
+        points: list[tuple[int, dict, str]] = []  # (line index, entry, heading text)
+        w = 0
+        for li, line in enumerate(lines):
+            if w >= len(wanted) or li == 0:
+                continue
+            raw = line.strip()
+            if not raw or len(raw) > _SPLIT_MAX_LINE:
+                continue
+            n = _line_norm(raw)
+            for k in range(w, min(w + 3, len(wanted))):  # tolerate a missing heading or two
+                e = wanted[k]
+                title = _line_norm(e.get("title") or "")
+                num = (e.get("numberKey") or "").lower()
+                if title and n in ({f"{num} {title}", f"{num}. {title}"} if num else {title}):
+                    points.append((li, e, re.sub(r"\s+", " ", _MARKUP.sub(" ", raw)).strip()))
+                    w = k + 1
+                    break
+        if not points:
+            out.append((b, key))
+            continue
+        cuts += len(points)
+        bounds = [0] + [p[0] for p in points] + [len(lines)]
+        heads = [(b.heading, key, b.level, b.number_key, b.page_start)] + [
+            (h, e["sectionKey"], b.level + max(1, int(e.get("listDepth") or 0)
+                                               - int(entries[pos[key]].get("listDepth") or 0)),
+             e.get("numberKey"), e.get("page") or b.page_start)
+            for _, e, h in points
+        ]
+        for i, (h, k, lvl, num, page) in enumerate(heads):
+            nxt_page = heads[i + 1][4] if i + 1 < len(heads) else b.page_end
+            end_page = b.page_end if i + 1 == len(heads) else (
+                max(page, nxt_page) if page and nxt_page else nxt_page or b.page_end)
+            text = "\n".join(lines[bounds[i]:bounds[i + 1]]).strip()
+            out.append((SectionBlock(section_key=k, heading=h, level=lvl, number_key=num, order=0,
+                                     markdown=text, page_start=page, page_end=end_page), k))
+    if not cuts:
+        return None, block_map, None
+    new_blocks: list[SectionBlock] = []
+    new_map: dict[int, str] = {}
+    for order, (b, k) in enumerate(out):
+        nb = SectionBlock(b.section_key, b.heading, b.level, b.number_key, order, b.markdown,
+                          b.page_start, b.page_end)
+        new_blocks.append(nb)
+        if k:
+            new_map[order] = k
+    split_from = sum(1 for _ in blocks)
+    return new_blocks, new_map, (
+        f"split: cut {cuts} section(s) out of coarse blocks at their bold headings "
+        f"({split_from} → {len(new_blocks)} blocks)")
+
+
+# --------------------------------------------------------------------------- #
+# stage: check — score the RESULT, not the bookmarks. assess only looks at what came in;
+# both 2026-11-26 failures (parts read as chapters, sections with no text) passed assess
+# clean. Pure: callable at convert time on the resolution, and at read time on stored rows.
+# --------------------------------------------------------------------------- #
+CHECK_MIN_LEAF_COVERAGE = 0.8
+CHECK_MAX_PAGES_PER_CHAPTER = 80
+CHECK_MIN_PAGES = 150
+CHECK_MAX_BLOCK_CHARS = 60000
+CHECK_MAX_UNMATCHED_FRAC = 0.05
+
+
+def check_structure(
+    entries: list[dict], hidden: dict[str, str], block_keys: list[tuple[str, int]],
+    page_count: int | None,
+) -> dict:
+    """{verdict: ok|check, chapters, sections, leafCoverage, unmatchedBlocks, largestBlock,
+    warnings}. ``entries`` = outline ``{sectionKey, title, listDepth}`` in order; ``hidden``
+    = sectionKey → reason (descendants of a hidden node count as hidden); ``block_keys`` =
+    each content block's (sectionKey, chars)."""
+    hid: set[str] = set()
+    stack: list[tuple[int, str]] = []
+    for e in entries:
+        d = int(e.get("listDepth") or 0)
+        while stack and stack[-1][0] >= d:
+            stack.pop()
+        if e["sectionKey"] in hidden or any(k in hid for _, k in stack):
+            hid.add(e["sectionKey"])
+        stack.append((d, e["sectionKey"]))
+    vis = [e for e in entries if e["sectionKey"] not in hid]
+    chapters = [e for e in vis if int(e.get("listDepth") or 0) == 0]
+    leaves = [e for i, e in enumerate(vis)
+              if not (i + 1 < len(vis) and int(vis[i + 1].get("listDepth") or 0) > int(e.get("listDepth") or 0))]
+    have = {k for k, _ in block_keys}
+    keys = {e["sectionKey"] for e in entries}
+    coverage = sum(e["sectionKey"] in have for e in leaves) / len(leaves) if leaves else 1.0
+    unmatched = sum(1 for k, _ in block_keys if k not in keys)
+    largest = max((n for k, n in block_keys if k not in hid), default=0)
+    warnings: list[str] = []
+    pages = page_count or 0
+    if entries and pages >= CHECK_MIN_PAGES and chapters and pages / len(chapters) > CHECK_MAX_PAGES_PER_CHAPTER:
+        warnings.append(f"few-chapters: {len(chapters)} chapters for {pages} pages (parts read as chapters?)")
+    if leaves and coverage < CHECK_MIN_LEAF_COVERAGE:
+        warnings.append(f"text-coverage: {round(coverage * 100)}% of sections have their own text")
+    if largest > CHECK_MAX_BLOCK_CHARS:
+        warnings.append(f"oversized-block: one section holds {largest:,} characters")
+    if block_keys and unmatched / len(block_keys) > CHECK_MAX_UNMATCHED_FRAC:
+        warnings.append(f"unmatched-blocks: {unmatched}/{len(block_keys)} blocks belong to no TOC entry")
+    if not entries:
+        warnings.append("no-structure: the book has no table of contents")
+    return {"verdict": "check" if warnings else "ok", "chapters": len(chapters), "sections": len(vis),
+            "leafCoverage": round(coverage, 3), "unmatchedBlocks": unmatched, "largestBlock": largest,
+            "warnings": warnings}
+
+
+def _checked(res: TocResolution, blocks: list[SectionBlock], page_count: int) -> TocResolution:
+    """Log the result check as the last decision line."""
+    final = res.blocks if res.blocks is not None else blocks
+    keys = [(res.block_map.get(b.order) or b.section_key, len(b.markdown or "")) for b in final]
+    c = check_structure(res.outline_entries, res.hidden, keys, page_count)
+    res.decisions.append(
+        f"check: {c['verdict']} ({c['chapters']} chapters, {c['sections']} sections, "
+        f"{round(c['leafCoverage'] * 100)}% with text)"
+        + (f" — {'; '.join(c['warnings'])}" if c["warnings"] else ""))
+    return res
 
 
 def _curate_logged(

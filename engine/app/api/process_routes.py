@@ -204,7 +204,8 @@ def api_course_status(doc: str = Query(...)) -> JSONResponse:
             )
         concept_rows = section_concept_rows(doc)
         outline = row.get("outline") or []
-        top = [e for e in outline if (e.get("listDepth") or 0) == 0]
+        # Hidden tops (front/back matter, Part containers) are not chapters.
+        top = [e for e in outline if (e.get("listDepth") or 0) == 0 and not e.get("hiddenReason")]
         # Numbered chapters are the study surface; front/back matter (Title Page, Index…)
         # never gets concepts and would make the coverage denominator unreachable. Books
         # without numbered chapters (slug outlines) fall back to all top-level entries.

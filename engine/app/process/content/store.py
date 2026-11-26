@@ -29,7 +29,7 @@ from app.process.content.elements import (
     figure_markdown,
 )
 from app.process.content.pages import section_page_ranges
-from app.process.content.toc_controller import resolve_toc
+from app.process.content.toc_controller import check_structure, resolve_toc
 from app.process.content.scope import scope_blocks
 from app.process.content.sections import split_markdown_sections
 from app.gateways import db
@@ -145,6 +145,8 @@ def persist_document(
         pdf_bytes=pdf_bytes,
     )
     outline_entries = toc.outline_entries
+    if toc.blocks is not None:  # the split stage cut coarse blocks at their TOC sections
+        blocks = toc.blocks
     # block_map is an OVERLAY: only re-key blocks the reconcile matched; the rest keep
     # their splitter-assigned keys.
     for b in blocks:
@@ -336,3 +338,24 @@ def fetch_section_content(section_key: str, doc_id: str | None = None, include_f
         }
     except Exception as exc:
         return {"sectionKey": section_key, "blocks": [], "markdown": "", "error": str(exc)}
+
+
+def structure_check(doc_id: str) -> dict:
+    """The result check (toc_controller.check_structure) over a stored document, so a
+    book converted before the check existed is scored the same way as a new one."""
+    with db() as conn:
+        src = conn.execute("SELECT s.page_count FROM raw_documents r JOIN sources s ON s.key = r.source_id "
+                           "WHERE r.key = %(d)s", {"d": doc_id}).fetchone()
+        if not src:
+            return {"error": "no such document"}
+        nodes = conn.execute('SELECT section_key, title, depth, hidden_reason FROM raw_structure '
+                             'WHERE doc_id = %(d)s ORDER BY "order"', {"d": doc_id}).fetchall()
+        blocks = conn.execute('SELECT section_key, char_count FROM raw_content WHERE doc_id = %(d)s '
+                              'ORDER BY "order"', {"d": doc_id}).fetchall()
+    entries = [{"sectionKey": n["section_key"], "title": n["title"], "listDepth": n["depth"]} for n in nodes]
+    hidden = {n["section_key"]: n["hidden_reason"] for n in nodes if n["hidden_reason"]}
+    out = check_structure(entries, hidden, [(b["section_key"], int(b["char_count"] or 0)) for b in blocks],
+                          src["page_count"])
+    out["chapterTitles"] = [e["title"] for e in entries
+                            if int(e["listDepth"] or 0) == 0 and e["sectionKey"] not in hidden]
+    return out
