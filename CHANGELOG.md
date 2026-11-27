@@ -21,6 +21,11 @@ commit.
   their own text, oversized and unmatched blocks.
 
 ### Fixed
+- **The engine runs on the GPU again.** Since the 11/26 reboot, a container given the GPU through a
+  `deploy.devices` reservation got `cuInit` 999 (CUDA_ERROR_UNKNOWN), so Docling and Kokoro
+  quietly ran on the CPU. The `learn` service now uses `runtime: nvidia` alone, and torch is pinned
+  to the cu130 build (2.14.1) the 580 driver supports. Checked in the container:
+  `torch 2.14.1+cu130, cuda True, NVIDIA GB10`.
 - **Parts without "Part" in the title** are recognised by shape (a long book with few top-level
   entries, each holding chapters with sections). Deep Learning with PyTorch: 4 chapters → 15.
 - **Chapters that arrived as one block** are cut at their sections' bold or italic headings, so

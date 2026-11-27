@@ -106,13 +106,11 @@ services:
       ollama:
         condition: service_started
     restart: unless-stopped
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
+    # GPU via the nvidia runtime alone (NVIDIA_VISIBLE_DEVICES above picks the devices). Since the
+    # 11/26 reboot, a container started with a `deploy.devices` GPU reservation, with or without
+    # this runtime, gets cuInit 999 (CUDA_ERROR_UNKNOWN), so Docling and Kokoro silently ran on
+    # the CPU. The runtime alone initialises CUDA correctly (verified 2026-11-27).
+    runtime: nvidia
 
   # PostgreSQL — the one datastore (replaced ArangoDB + Qdrant).
   postgres:

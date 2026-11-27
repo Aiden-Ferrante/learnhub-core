@@ -6,6 +6,9 @@ pymupdf4llm>=0.0.17,<1
 python-multipart>=0.0.9,<1
 # Higher-fidelity converter (CPU). pymupdf4llm stays as automatic fallback.
 docling>=2.7,<3
+# Pinned to the cu130 builds the Dockerfile installs first (driver 580 = CUDA <= 13.0).
+torch==2.14.1
+torchvision==0.29.1
 # Audiobook TTS: Kokoro-82M, in-process on the GPU (torch comes in via docling). It is
 # non-autoregressive, so it renders a chapter ~24x faster than the Orpheus 3B + SNAC
 # pipeline it replaced — see docs/adr/0002-kokoro-replaces-orpheus-tts.md. Pulls misaki

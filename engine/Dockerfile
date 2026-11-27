@@ -22,6 +22,13 @@ RUN apt-get update \
         libsndfile1 \
     && rm -rf /var/lib/apt/lists/*
 
+# torch from the CUDA 13.0 wheel index, installed before requirements so docling can't pull a
+# newer PyPI build. The host driver (580.x) supports CUDA <= 13.0; PyPI's aarch64 torch 2.15 is
+# cu132, which can't initialise the GPU here (Docling and Kokoro silently fell back to CPU).
+RUN pip install --no-cache-dir --timeout=1000 --retries=10 \
+        --index-url https://download.pytorch.org/whl/cu130 \
+        torch==2.14.1 torchvision==0.29.1
+
 COPY requirements.txt .
 # --timeout/--retries: the heavy wheels (torch via docling) are large; tolerate a slow/flaky
 # network so a single dropped download doesn't fail the whole build.
