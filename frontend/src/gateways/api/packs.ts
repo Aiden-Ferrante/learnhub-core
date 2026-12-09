@@ -192,6 +192,9 @@ export const fetchPack = (key: string, signal?: AbortSignal) => get<Pack>(`/pack
 export const fetchToday = (key: string, signal?: AbortSignal) => get<Today>(`/packs/${enc(key)}/today`, signal)
 export const fetchReviewSet = (key: string, signal?: AbortSignal) =>
   get<{ questions: LearnQuestion[] }>(`/packs/${enc(key)}/review`, signal)
+/** The pack's practice MCQs (never its exam pool), interleaved by skill: a chapter's Review. */
+export const fetchPractice = (key: string, limit = 15, signal?: AbortSignal) =>
+  get<{ questions: LearnQuestion[] }>(`/packs/${enc(key)}/practice?limit=${limit}`, signal)
 export const fetchUnit = (key: string, unit: string, signal?: AbortSignal) =>
   get<LearnUnit>(`/packs/${enc(key)}/units/${enc(unit)}`, signal)
 export const saveProgress = (key: string, unit: string, patch: UnitProgress, signal?: AbortSignal) =>

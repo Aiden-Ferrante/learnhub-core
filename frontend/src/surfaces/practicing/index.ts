@@ -8,3 +8,4 @@
 
 export { PacksHome } from "@/surfaces/practicing/packs-home"
 export { PackView, PACK_TABS, parsePackTab, type PackTab } from "@/surfaces/practicing/pack-view"
+export { ChapterReview } from "@/surfaces/practicing/chapter-review"

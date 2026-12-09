@@ -379,6 +379,28 @@ def review_set(pack: str) -> dict[str, Any]:
     return {"questions": out}
 
 
+def practice_set(pack: str, unit: str | None = None, limit: int = 20) -> dict[str, Any]:
+    """The pack's practice MCQs (role learn; never the exam pool), interleaved by skill so a
+    short set spans the chapter, shuffled fresh each call. Backs a chapter's Review page."""
+    with db() as conn:
+        items = [i for i in _items(conn, pack, unit) if i["role"] == "learn" and i["qtype"] == "mcq"]
+    rng = random.Random()
+    by_skill: dict[str, list[dict[str, Any]]] = {}
+    for it in items:
+        by_skill.setdefault(it["skill"], []).append(it)
+    for xs in by_skill.values():
+        rng.shuffle(xs)
+    skills = list(by_skill)
+    rng.shuffle(skills)
+    out: list[dict[str, Any]] = []
+    while len(out) < limit and any(by_skill.values()):
+        for sk in skills:
+            if by_skill[sk] and len(out) < limit:
+                it = by_skill[sk].pop()
+                out.append(_learn_q(it, it["payload"]))
+    return {"questions": out}
+
+
 def today(pack: str) -> dict[str, Any]:
     p = get_pack(pack)
     if p.get("error"):

@@ -50,6 +50,11 @@ def _judge_model() -> str | None:
     """LEARN_PRACTICE_JUDGE_MODEL judges; unset, the author judges its own items."""
     return os.environ.get("LEARN_PRACTICE_JUDGE_MODEL") or None
 
+# Scenario MCQs per conceptual skill (human, 2026-12-08: the Review questions were far too
+# easy; Review now draws a pack's practice MCQs, so each skill needs a practice pool too).
+LEARN_MCQS = 3
+EXAM_MCQS = 3
+
 SUMMARY_HEADING = re.compile(r"\b(summary|key takeaways?|recap)\b", re.I)
 PROBLEM_HEADING = re.compile(r"\b(quiz|exercises?|problems?|review questions|self[- ]test)\b", re.I)
 MIN_EVIDENCE = 15
@@ -279,12 +284,12 @@ def author_unit(unit: dict[str, Any], sections: list[Any], fmt: dict[str, Any], 
     if concepts:
         lines = "\n".join(f"- {s['id']}: {s['label']}" for s in concepts)
         got = _ask(
-            f"For each skill write 4 scenario MCQs with exactly {choices} choices: a concrete situation "
+            f"For each skill write {LEARN_MCQS + EXAM_MCQS} scenario MCQs with exactly {choices} choices: a concrete situation "
             "that requires applying the idea, not recalling a sentence. Each wrong choice is a plausible "
             "misunderstanding; no 'all of the above'; the key must not be the longest choice by habit. "
             "Also write 2 written questions per skill with a model answer and marking rubric.\n\n"
             "Skills:\n" + lines, all_text, PackConceptSet, author)
-        seen_learn: set[str] = set()
+        learn_n: dict[str, int] = {}
         for m in got["mcqs"]:
             if not known("mcq", m) or not keep("mcq", m["stem"], m):
                 continue
@@ -292,8 +297,10 @@ def author_unit(unit: dict[str, Any], sections: list[Any], fmt: dict[str, Any], 
             if flaw:
                 dropped.append({"kind": "mcq", "what": m["stem"][:80], "reason": flaw})
                 continue
-            role = "exam" if m["skillId"] in seen_learn else "learn"
-            seen_learn.add(m["skillId"])
+            # The first LEARN_MCQS per skill are practice (the chapter Review draws them);
+            # the rest are held back for the exam.
+            role = "learn" if learn_n.get(m["skillId"], 0) < LEARN_MCQS else "exam"
+            learn_n[m["skillId"]] = learn_n.get(m["skillId"], 0) + (role == "learn")
             add(m["skillId"], role, "generated", "mcq", m["sectionKey"], m["evidence"],
                 {"stem": m["stem"], "choices": m["choices"], "answer": m["answerIndex"],
                  "explain": m["explain"]})

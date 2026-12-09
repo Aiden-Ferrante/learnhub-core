@@ -52,6 +52,11 @@ def api_review(key: str) -> JSONResponse:
     return _out(packs.review_set(key))
 
 
+@router.get("/api/packs/{key}/practice")
+def api_practice(key: str, limit: int = Query(20, ge=1, le=100)) -> JSONResponse:
+    return _out(packs.practice_set(key, limit=limit))
+
+
 @router.get("/api/packs/{key}/units/{unit}")
 def api_unit(key: str, unit: str) -> JSONResponse:
     return _out(packs.learn_unit(key, unit))

@@ -19,8 +19,6 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useMemo, useState } from "react"
 import type { LearnTreeNode } from "@/gateways/api/outline"
-import { createPack, fetchPacks, fetchPresets } from "@/gateways/api/packs"
-import { roots, useApiMutation } from "@/kit/data"
 import { useReadSteps } from "@/kit/lib/read-steps"
 import { chapterHref } from "@/kit/lib/scope-url"
 import { cn } from "@/kit/lib/utils"
@@ -38,6 +36,7 @@ import { coverColor } from "@/surfaces/library/cover"
 import { PASS_MARK, useDemoExams } from "@/surfaces/library/demo-exams"
 import { minutesOf, SectionDigest, useChapterDigest } from "@/surfaces/library/section-digest"
 import type { CourseData } from "@/surfaces/library/use-course-data"
+import { useChapterPack } from "@/surfaces/library/use-chapter-pack"
 import { useChapterReview } from "@/surfaces/studying"
 
 
@@ -91,30 +90,13 @@ export function ChapterDashboard({ data, chapterKey }: { data: CourseData; chapt
   const digest = useChapterDigest(course.learnDocId, chapter)
   const review = useChapterReview(course.learnDocId, chapter)
   const router = useRouter()
-  // Stopgap until real chapter exams (Backlog "Real chapter exams"): Take exam opens this
-  // chapter's one-chapter practice pack on its Exam tab, building it first if there is none.
-  // Pass/fail is not recorded against the chapter yet.
-  const examTitle = chapter ? `${plainTitle(chapter)} · chapter exam` : ""
-  const openExam = useApiMutation(
-    async () => {
-      const doc = course.learnDocId
-      if (!doc || !chapter) throw new Error("This course has no document to build an exam from.")
-      const { packs } = await fetchPacks(doc)
-      const found = packs.find((p) => p.title === examTitle && p.status !== "failed")
-      if (found) return found.key
-      const { default: format } = await fetchPresets(doc)
-      const { key } = await createPack({
-        doc,
-        title: examTitle,
-        chapters: [{ scope: chapterKey, title: plainTitle(chapter) }],
-        format,
-        scopeNotes: "",
-        examDate: null,
-      })
-      return key
-    },
-    { invalidates: [roots.packs], onSuccess: (key) => router.push(`/courses/${course.id}/packs/${key}?tab=exam`) },
-  )
+  // Take exam opens the chapter's pack on its Exam tab (see use-chapter-pack).
+  const { ensure: chapterPack } = useChapterPack(course.learnDocId, chapter)
+  const openExam = {
+    fire: () => void chapterPack.run().then((key) => router.push(`/courses/${course.id}/packs/${key}?tab=exam`), () => {}),
+    pending: chapterPack.pending,
+    error: chapterPack.error,
+  }
   // A step opens to its digest (in brief, concepts), never the reading; the current step
   // starts open. Reading is behind Read / "Start reading" only (human, 2026-11-19).
   const [opened, setOpened] = useState<Record<string, boolean>>({})

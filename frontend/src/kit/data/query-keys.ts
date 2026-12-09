@@ -131,6 +131,8 @@ export const qk = {
    *  `roots.pack`, so no pack invalidation can refetch them. Read them with
    *  `staleMs: Infinity`; refresh one only through its own retry(). */
   packReviewSet: (key: string) => [...roots.packDraw, key, "review"],
+  /** A chapter Review set; `n` draws a new one. */
+  packPractice: (key: string, n: number) => [...roots.packDraw, key, "practice", n],
   packUnit: (key: string, unit: string) => [...roots.packDraw, key, "unit", unit],
   /** One sitting; sittingResults lives under it. */
   sitting: (key: string) => [...roots.sitting, key],
