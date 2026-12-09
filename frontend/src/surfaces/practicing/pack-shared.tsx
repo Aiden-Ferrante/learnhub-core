@@ -1,8 +1,14 @@
 "use client"
 
+import "katex/dist/katex.min.css"
+import ReactMarkdown from "react-markdown"
+import remarkMath from "remark-math"
+import rehypeKatex from "rehype-katex"
+
 import type React from "react"
 import { useState } from "react"
 import { Button } from "@/kit/ui/button"
+import { cn } from "@/kit/lib/utils"
 import { Note, Sheet } from "@/kit/study"
 import { MarkdownReader } from "@/surfaces/reading"
 import type { Pack, Step } from "@/gateways/api/packs"
@@ -24,6 +30,26 @@ export function fenceTrailingCode(text: string): string {
   const lines = rest.split("\n").filter((l) => l.trim())
   if (lines.length === 0 || rest.includes("![") || !lines.every((l) => CODE_LINE.test(l))) return text
   return `${text.slice(0, cut)}\n\n\`\`\`python\n${rest.replace(/\s+$/, "")}\n\`\`\``
+}
+
+// Malformed `$…$` degrades to plain text in the current colour, never a red KaTeX error.
+const KATEX = { throwOnError: false, strict: false, errorColor: "currentColor" } as const
+
+/** Short question text — a choice, an explanation, a rubric, a worked step — with its `$…$`
+ *  math rendered (human, 2026-12-08: math must display correctly). Inherits the parent's size
+ *  and colour; line breaks are kept. Stems use Prose. */
+export function MathText({ text, className }: { text: string; className?: string }) {
+  return (
+    <span className={cn("math-text break-words [&_code]:font-mono", className)}>
+      <ReactMarkdown
+        remarkPlugins={[remarkMath]}
+        rehypePlugins={[[rehypeKatex, KATEX]]}
+        components={{ p: ({ children }) => <span className="[&+span]:mt-1 [&+span]:block">{children}</span> }}
+      >
+        {text.replace(/\n/g, "  \n")}
+      </ReactMarkdown>
+    </span>
+  )
 }
 
 export function Prose({ text }: { text: string }) {
@@ -52,8 +78,8 @@ export function Walk({ steps }: { steps: Step[] }) {
     <ol className="flex flex-col gap-2">
       {steps.slice(0, open + 1).map((s, i) => (
         <li key={i} className="rounded-md border p-2 text-sm">
-          <div className="font-medium">Step {i + 1}. {s.ask}</div>
-          {i < open && s.show && <div className="mt-1 whitespace-pre-wrap font-mono text-xs text-ink-accent">{s.show}</div>}
+          <div className="font-medium">Step {i + 1}. <MathText text={s.ask} /></div>
+          {i < open && s.show && <div className="mt-1 text-xs text-ink-accent"><MathText text={s.show} /></div>}
         </li>
       ))}
       <li>

@@ -5,7 +5,7 @@ import { Button } from "@/kit/ui/button"
 import { ErrorNotice } from "@/kit/data"
 import { AnswerGrid, Choice, Note, Sheet } from "@/kit/study"
 import type { SitAnswer, Sitting } from "@/gateways/api/packs"
-import { Prose, cite } from "@/surfaces/practicing/pack-shared"
+import { Prose, cite, MathText } from "@/surfaces/practicing/pack-shared"
 import { useSitting } from "@/surfaces/practicing/use-sitting"
 
 const isAnswered = (a?: SitAnswer) => a != null && (a.choice != null || Boolean(a.response))
@@ -64,7 +64,7 @@ export function ExamBooklet({ sit, onClock, onFinished }: {
           <div className="flex flex-col gap-2">
             {q.choices?.map((c, i) => (
               <Choice key={i} index={i} state={a.choice === i ? "selected" : "idle"} onClick={() => s.update(q.key, { choice: i })}>
-                <span className="whitespace-pre-wrap">{c}</span>
+                <MathText text={c} />
               </Choice>
             ))}
           </div>

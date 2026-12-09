@@ -66,6 +66,12 @@ RULES = (
     "least four consecutive words copied exactly from that section. Ask about the subject, "
     "never about the source: do not mention the textbook, the text, the book, the author, a "
     "chapter, a section, a figure, a table or a numbered step in any stem, choice or answer."
+    "\n\n" + "MATH: write every mathematical symbol, variable and expression in LaTeX between single "
+    "dollar signs, in stems, choices, answers, explanations, rubrics and steps: $w$, $x^{(i)}$, "
+    "$W^{[1]}$, $\\hat{y}$, $\\alpha$, $\\frac{\\partial J}{\\partial w}$, $n_l$. Never plain-text math "
+    "such as y-hat, x^2, n_l, dW[2] or w_j[1], and never Unicode math symbols. A {{name}} "
+    "placeholder may sit inside $...$ ($b = {{b}}$) but never inside LaTeX braces. Write money as "
+    "\\$300. Code, printed program output and the `evidence` quote stay exactly as they are."
 )
 
 

@@ -5,7 +5,7 @@ import { Button } from "@/kit/ui/button"
 import { ErrorNotice } from "@/kit/data"
 import { Choice, Note, Sheet } from "@/kit/study"
 import type { LearnQuestion } from "@/gateways/api/packs"
-import { Prose, Walk, cite } from "@/surfaces/practicing/pack-shared"
+import { Prose, Walk, cite, MathText } from "@/surfaces/practicing/pack-shared"
 import { useGradeSkill } from "@/surfaces/practicing/use-pack"
 
 const ORIGIN: Record<LearnQuestion["origin"], string> = {
@@ -54,19 +54,19 @@ export function QuestionCard({ q, packKey, onAnswered }: { q: LearnQuestion; pac
         <div className="flex flex-col gap-2">
           {q.choices?.map((c, i) => (
             <Choice key={i} index={i} state={stateOf(i)} disabled={pick != null} onClick={() => choose(i)}>
-              <span className="whitespace-pre-wrap">{c}</span>
+              <MathText text={c} />
             </Choice>
           ))}
         </div>
       ) : (
         <div className="flex flex-col gap-2">
-          {(q.choices ?? []).map((c, i) => <div key={i} className="text-sm">{"ABCDE"[i]}. {c}</div>)}
+          {(q.choices ?? []).map((c, i) => <div key={i} className="text-sm">{"ABCDE"[i]}. <MathText text={c} /></div>)}
           {!shown ? (
             <div><Button variant="outline" size="sm" onClick={() => setShown(true)}>Show answer</Button></div>
           ) : (
             <>
               {q.printedAnswer ? (
-                <Note>{q.printedAnswer}</Note>
+                <Note><MathText text={q.printedAnswer} /></Note>
               ) : q.computedAnswer ? (
                 <Note>
                   <span className="block text-xs text-muted-foreground">Running the program gives</span>
@@ -93,7 +93,7 @@ export function QuestionCard({ q, packKey, onAnswered }: { q: LearnQuestion; pac
           onRetry={last.current == null ? undefined : () => send(last.current as boolean)}
         />
       )}
-      {pick != null && q.explain && <Note>{q.explain}</Note>}
+      {pick != null && q.explain && <Note><MathText text={q.explain} /></Note>}
       {missed && q.steps && q.steps.length > 0 && <Walk steps={q.steps} />}
     </Sheet>
   )

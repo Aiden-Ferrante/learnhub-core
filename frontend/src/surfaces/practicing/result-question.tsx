@@ -4,7 +4,7 @@ import { useState } from "react"
 import { qk, useApiMutation } from "@/kit/data"
 import { Choice, GradeButtons, Note, Sheet } from "@/kit/study"
 import { markWritten, type SitAnswer, type SitQuestion } from "@/gateways/api/packs"
-import { Prose, Walk, cite } from "@/surfaces/practicing/pack-shared"
+import { Prose, Walk, cite, MathText } from "@/surfaces/practicing/pack-shared"
 import { packWrites } from "@/surfaces/practicing/use-pack"
 
 /** One marked question on Results. A written answer is self-marked against the worked
@@ -44,17 +44,17 @@ export function ResultQuestion({ index, q, sittingKey, packKey, answer: a, verdi
         <div className="flex flex-col gap-2">
           {q.choices?.map((c, n) => (
             <Choice key={n} index={n} state={choiceState(n)} disabled>
-              <span className="whitespace-pre-wrap">{c}</span>
+              <MathText text={c} />
             </Choice>
           ))}
-          {a.choice != null && q.why?.[String(a.choice)] && <Note tone="warn">Likely mistake: {q.why[String(a.choice)]}</Note>}
+          {a.choice != null && q.why?.[String(a.choice)] && <Note tone="warn">Likely mistake: <MathText text={q.why[String(a.choice)]} /></Note>}
         </div>
       ) : (
         <div className="flex flex-col gap-2">
           <div className="whitespace-pre-wrap rounded-md border p-2 text-sm">{a.response || "No answer written."}</div>
           <Note>
-            <div className="whitespace-pre-wrap">{String(q.answer ?? "")}</div>
-            {q.rubric && <div className="mt-1 text-xs text-muted-foreground">{q.rubric}</div>}
+            <div><MathText text={String(q.answer ?? "")} /></div>
+            {q.rubric && <div className="mt-1 text-xs text-muted-foreground"><MathText text={q.rubric} /></div>}
           </Note>
           {a.selfGrade == null && !marked && (
             <GradeButtons
@@ -67,7 +67,7 @@ export function ResultQuestion({ index, q, sittingKey, packKey, answer: a, verdi
           )}
         </div>
       )}
-      {q.explain && <Note>{q.explain}</Note>}
+      {q.explain && <Note><MathText text={q.explain} /></Note>}
       {ok === false && q.steps && q.steps.length > 0 && <Walk steps={q.steps} />}
     </Sheet>
   )

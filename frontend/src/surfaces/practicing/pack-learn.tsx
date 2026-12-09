@@ -11,7 +11,7 @@ import {
   type Pack,
   type UnitProgress,
 } from "@/gateways/api/packs"
-import { EmptySheet, Prose, Walk, cite } from "@/surfaces/practicing/pack-shared"
+import { EmptySheet, Prose, Walk, cite, MathText } from "@/surfaces/practicing/pack-shared"
 import { QuestionCard } from "@/surfaces/practicing/question-card"
 import { packWrites } from "@/surfaces/practicing/use-pack"
 
@@ -112,7 +112,7 @@ function UnitBody({ pack, unit, progress, onChanged }: {
           </p>
           <ul className="reading flex list-disc flex-col gap-2.5 pl-5 text-sm">
             {unit.chunk?.points.map((p, i) => (
-              <li key={i}>{p.text} <span className="font-mono text-micro text-muted-foreground">{cite(p.sectionKey)}</span></li>
+              <li key={i}><MathText text={p.text} /> <span className="font-mono text-micro text-muted-foreground">{cite(p.sectionKey)}</span></li>
             ))}
           </ul>
           <div><Button disabled={save.pending} onClick={() => send({ chunk: true })}>On to the steps</Button></div>
