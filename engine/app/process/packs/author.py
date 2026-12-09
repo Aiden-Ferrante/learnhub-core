@@ -129,6 +129,14 @@ def _ask(system: str, user: str, schema: Any, model: str | None) -> dict[str, An
     return obj
 
 
+def concept_set_schema(choices: int) -> dict[str, Any]:
+    """PackConceptSet with the choice count in the schema itself: told "exactly 5" in prose,
+    Sonnet wrote 4 and 44 MCQs were dropped across one course (2026-12-08)."""
+    schema = PackConceptSet.model_json_schema()
+    schema["$defs"]["PackMcq"]["properties"]["choices"].update(minItems=choices, maxItems=choices)
+    return schema
+
+
 def spec_of(g: dict[str, Any]) -> dict[str, Any]:
     params = {p["name"]: ({"kind": "choice", "values": p["values"]} if p["kind"] == "choice"
                           else {"kind": "int", "min": p["min"], "max": p["max"]})
@@ -288,7 +296,7 @@ def author_unit(unit: dict[str, Any], sections: list[Any], fmt: dict[str, Any], 
             "that requires applying the idea, not recalling a sentence. Each wrong choice is a plausible "
             "misunderstanding; no 'all of the above'; the key must not be the longest choice by habit. "
             "Also write 2 written questions per skill with a model answer and marking rubric.\n\n"
-            "Skills:\n" + lines, all_text, PackConceptSet, author)
+            "Skills:\n" + lines, all_text, concept_set_schema(choices), author)
         learn_n: dict[str, int] = {}
         for m in got["mcqs"]:
             if not known("mcq", m) or not keep("mcq", m["stem"], m):

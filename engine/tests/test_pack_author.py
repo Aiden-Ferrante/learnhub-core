@@ -13,7 +13,7 @@ def sec(key, heading, md=TEXT):
 
 def fake_model(by_schema):
     def ask(system, user, schema, model):
-        return by_schema[schema.__name__]
+        return by_schema[schema["title"] if isinstance(schema, dict) else schema.__name__]
     return ask
 
 
