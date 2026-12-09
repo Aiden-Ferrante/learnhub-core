@@ -72,7 +72,9 @@ def ollama_structured_completion(
     wire-format field names directly — no aliasing)."""
     pyd = isinstance(json_schema, type) and issubclass(json_schema, BaseModel)
     schema = json_schema.model_json_schema() if pyd else json_schema
-    if (model or "").startswith(CLAUDE_PREFIX):
+    # Resolve the default first, so an OLLAMA_MODEL of ``claude:<model>`` reaches Claude too.
+    model = model or ollama_model()
+    if model.startswith(CLAUDE_PREFIX):
         parsed, err = _claude_structured(messages, schema, model[len(CLAUDE_PREFIX):], timeout)
         if err:
             return None, err
@@ -84,7 +86,7 @@ def ollama_structured_completion(
         resp = httpx.post(
             f"{ollama_base_url()}/api/chat",
             json={
-                "model": model or ollama_model(),
+                "model": model,
                 "messages": messages,
                 "format": schema,
                 "stream": False,

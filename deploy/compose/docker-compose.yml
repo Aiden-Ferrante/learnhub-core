@@ -63,20 +63,17 @@ services:
       - POSTGRES_DSN=host=postgres port=5432 user=learnhub password=${POSTGRES_PASSWORD:?set in compose/.env} dbname=learnhub
       - SHARED_DIR=/shared
       - OLLAMA_BASE_URL=http://ollama:11434
-      - OLLAMA_MODEL=nemotron-3-nano:30b
-      # Quizzes use the deterministic triple-based builder (no LLM) so studying never loads a
-      # model — concept extraction is the only LLM workload. Set to 1 to re-enable LLM quizzes.
+      # Every generated text is Claude's (human, 2026-12-08: "make sure the default text
+      # extraction/exam/review questions are all generated using claude"). The default model
+      # is Claude too, so a call site without its own setting cannot fall back to a local one.
+      # Was nemotron (default) and gemma4 (extraction, reading guides, eval gate).
+      - OLLAMA_MODEL=claude:sonnet
+      # Quizzes use the deterministic triple-based builder (no LLM). Set to 1 to re-enable LLM quizzes.
       - LEARN_QUIZ_LLM=0
-      # Model that authors the higher-order concept quiz MCQs (apply/distinguish/why) + the critic
-      # revision pass. A fast 8B instruct model keeps one-time background authoring practical
-      # (~1 min/concept); the big reasoning default would be ~10 min/concept. Empty = OLLAMA_MODEL.
-      - LEARN_QUIZ_AUTHOR_MODEL=gemma4:latest
-      # Concept extraction. Same reasoning as the line above, and it was missing: unset,
-      # this falls through to OLLAMA_MODEL, and the big reasoning default is the wrong
-      # tool for it. Measured on §1 with per-section coalescing: nemotron 3,847s with 12
-      # timeouts and 0 concepts stored; gemma4 160s, 8 concepts, 0 errors. Extraction is
-      # the only LLM workload left in the app, so this default is the one that matters.
-      - LEARN_EXTRACT_MODEL=gemma4:latest
+      # Reading guides and the extraction eval gate.
+      - LEARN_QUIZ_AUTHOR_MODEL=claude:sonnet
+      # Concept extraction (the concepts the Review card is built from).
+      - LEARN_EXTRACT_MODEL=claude:sonnet
       # Practice-item authoring (v0.19.0). Deliberately the BIG model, against the grain of
       # the two lines above: the worked solution is what self-grading checks against, so it
       # must be CORRECT, and authoring is a one-time background job where minutes are fine.
@@ -175,13 +172,9 @@ services:
     networks:
       - default
     restart: unless-stopped
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
+    # GPU via the nvidia runtime alone: since the 11/26 reboot a `deploy.devices` reservation gives
+    # cuInit 999 and Ollama silently fell back to the CPU (found 2026-12-01; same fix as Docling/Kokoro).
+    runtime: nvidia
     healthcheck:
       test: ["CMD", "ollama", "list"]
       interval: 30s
