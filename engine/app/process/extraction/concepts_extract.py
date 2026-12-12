@@ -726,6 +726,18 @@ async def extract_concepts_document(
             write_section_concepts(sc)
         total_concepts += len(sc.concepts)
 
+    # Practice kind (human, 2026-12-12): how Review practises each new concept. A failure here
+    # leaves the concepts stored without a kind (Review treats them as terms) and is reported.
+    kinds: dict = {}
+    if write and total_concepts:
+        from app.process.extraction.practice_kind import classify_document
+
+        keys = sorted({getattr(sc, "source_section_key", None) or sc.section_key for sc in consolidated})
+        try:
+            kinds = await asyncio.to_thread(classify_document, doc_id, keys, use_model)
+        except Exception as e:  # noqa: BLE001  # the concepts are already stored
+            kinds = {"error": str(e)[:200]}
+
     # No embedding-based dedup (resolution): each section contributes its key concepts (name +
     # kind + grounded signal). The read path groups by canonicalKey OR the concept's own key,
     # so concepts still render without a resolve pass.
@@ -741,6 +753,7 @@ async def extract_concepts_document(
         "concepts": total_concepts,
         "outcomes": outcomes,
         "merged": merges,
+        "practiceKinds": kinds,
         "seconds": round(time.time() - t0, 1),
         "errors": errors,
         **({} if write else {"preview": [{"sectionKey": sc.section_key,

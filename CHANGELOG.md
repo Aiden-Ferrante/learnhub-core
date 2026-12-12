@@ -8,6 +8,13 @@ commit.
 ## [Unreleased]
 
 ### Added
+- **Practice kinds.** Every concept gets one of eight kinds (term, formula, procedure, property,
+  principle, code_behavior, notation, fact), the knowledge type that decides how Review practises
+  it. `ext_concepts.practice_kind` + `practice_kind_meta` (votes, reason); the old `kind` stays.
+  Two Sonnet votes per concept and a third when they disagree
+  (`engine/app/process/extraction/practice_kind.py`). New extractions classify what they write;
+  `engine/scripts/backfill_practice_kind.py` fills in stored concepts. Needs
+  `postgres/migrations/2026-12-12-practice-kind.sql`.
 - **Chapter cards show Read / Practise / Exam segments** in place of "% studied". Read = the
   chapter's reading steps marked read (this browser); Practise = the chapter's practice concepts
   answered correctly at least once; Exam = best finished sitting of the chapter exam against 80 %.

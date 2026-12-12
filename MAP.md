@@ -179,6 +179,7 @@ Assembly point: [`engine/app/main.py`](engine/app/main.py) — middleware, route
 | [`eval_gate.py`](engine/app/process/extraction/eval_gate.py) | Critic gate — samples + grades each extraction run (quality as a number) |
 | [`guided_reading.py`](engine/app/process/extraction/guided_reading.py) | Deep Chapter — the assembled reading-first chapter surface, over the `ext_briefing` view |
 | [`grounding.py`](engine/app/process/extraction/grounding.py) | Does a concept's `source_sentence` actually appear in its own section — the check the extraction gate only implies |
+| [`practice_kind.py`](engine/app/process/extraction/practice_kind.py) | Eight practice kinds per concept (term … fact): two votes + tiebreak, writes `practice_kind` |
 
 ### process/packs/ — exam packs built from a textbook
 

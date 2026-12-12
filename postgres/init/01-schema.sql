@@ -206,7 +206,11 @@ CREATE TABLE ext_concepts (
   signal        text,
   source        text,
   "order"       int,
-  created_at    timestamptz);
+  created_at    timestamptz,
+  -- how Review practises it (migrations/2026-12-12-practice-kind.sql); `kind` is the older label
+  practice_kind text CHECK (practice_kind IN ('term','formula','procedure','property','principle',
+                                              'code_behavior','notation','fact')),
+  practice_kind_meta jsonb);
 CREATE INDEX ON ext_concepts (doc_id, section_key);
 
 -- Per-chapter LLM artifacts. `scope` is a chapter's section_key; structure_id is
