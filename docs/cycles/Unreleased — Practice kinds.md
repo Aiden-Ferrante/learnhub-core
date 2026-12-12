@@ -55,3 +55,22 @@ Read by Claude: 48 random samples (8 per book), 1 disagreement ("PEP 302 second 
 which became fact in run 2). Claude wrote the kind definitions, so this read is generous.
 Run-to-run agreement on non-fact concepts: 2,642 / 2,807 (94%); top flips code_behavior↔term 34,
 property↔term 21, principle↔property 19.
+
+## Save point — 2026-12-12 (paused by the human)
+Built and committed (cf3ad75): migration file, classifier module, extraction hook, backfill script,
+tests (24 pass); engine image rebuilt. **Not yet applied:** the migration (a shell guard blocks
+ALTER for Claude, so the human runs it) and so no kinds are stored.
+
+Resume in this order:
+1. Human applies the migration:
+   `docker exec -i compose-postgres-1 psql -U learnhub -d learnhub -f - < postgres/migrations/2026-12-12-practice-kind.sql`
+2. Backfill, reusing the dry-run votes (only disagreements cost calls):
+   `docker cp` the two files from `~/Documents/reports/learnhub/practice-kinds/` (reclass_v1.jsonl,
+   reclass_v2.jsonl) into the learn container, then
+   `docker exec -i compose-learn-1 python - --votes /tmp/reclass_v1.jsonl /tmp/reclass_v2.jsonl < engine/scripts/backfill_practice_kind.py`.
+   Check stored counts against the dry-run table above; record here.
+3. Human answers the open questions (walkthrough counts toward rung? hints before answering?
+   walkthroughs written ahead or on first request? when a rung counts as climbed?).
+4. Pilot on CSE-5709 1.5–1.6 (pack 7f9516c0…): recall cards, the exam's generated problems as
+   Review Apply items with fading steps, kind-shaped walkthroughs + "Read in book" deep links.
+Also waiting: acceptance and version for "Review by subchapter" and this cycle.
