@@ -95,3 +95,11 @@ course card still use concept coverage; Read stays per browser; 375px not checke
 ## Open
 - Other chapters have no subchapter pools until their button is pressed.
 - Acceptance and version: the human's call.
+
+## Round 3 — 2026-12-12: extraction gets the chapter outline and a per-chapter merge
+Committed at the human's request with the rest of the cycle. `extract_concepts_document` now sends
+each section the chapter's outline (so an introduction's preview is not extracted as a concept) and
+runs `consolidate_chapter` once per chapter (one concept, one home). `write=False` gives a dry run.
+Applies only to new extractions; stored concepts and their review history are unchanged.
+Test so far: compiles, `tests/test_concepts.py` 19 passed. Not yet run on real data: a dry run on
+CSE-5709 chapter 8 is the next check.

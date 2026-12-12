@@ -141,15 +141,22 @@ def normalize_entity(name: object) -> str:
     return clean_heading_markup(str(name or "")).strip()
 
 
-def build_user_prompt(inp: SectionExtractInput) -> str:
+def chapter_of(section_key: str) -> str:
+    """toc:8.3.4 → toc:8 (a chapter is the first numbered level)."""
+    head, _, rest = (section_key or "").partition(":")
+    return f"{head}:{rest.split('.')[0]}"
+
+
+def build_user_prompt(inp: SectionExtractInput, outline: str = "") -> str:
     if inp.page_start is None:
         pages = ""
     elif inp.page_end and inp.page_end != inp.page_start:
         pages = f", pages {inp.page_start}-{inp.page_end}"
     else:
         pages = f", page {inp.page_start}"
+    ctx = (f"<chapter_outline>\n{outline}\n</chapter_outline>\n\n" if outline else "")
     return (
-        f"Section: {inp.heading}  ({inp.section_key}{pages})\n\n"
+        f"{ctx}Section: {inp.heading}  ({inp.section_key}{pages})\n\n"
         f"<section_markdown>\n{inp.markdown}\n</section_markdown>"
     )
 
@@ -199,6 +206,11 @@ CONCEPT_SYSTEM_PROMPT = (
     "delete that claim. Never add facts, numbers, or scope the source does not contain.\n"
     "- If the section only NAMES a concept without any sentence that states what it IS, SKIP it — a "
     "concept you can support only with a passing mention is noise, not a lesson.\n"
+    "- You also get the chapter's outline. Extract only what THIS section explains in full. An "
+    "introduction, overview, learning-objectives list or summary that previews or recaps material "
+    "another section of the outline teaches contributes NO concept for that material, even when it "
+    "states it in a sentence (human, 2026-12-11: an introduction's one-line preview of "
+    "backpropagation was extracted as a concept).\n"
     "- Do not invent anything not stated. Canonicalize names (collapse variants to one).\n"
     "- Return ONLY data conforming to the schema."
 )
@@ -499,7 +511,7 @@ def _split_markdown_chunks(md: str, limit: int) -> list[str]:
 
 
 def _extract_one_section_concepts(
-    inp, model: str | None = None
+    inp, model: str | None = None, outline: str = ""
 ) -> tuple[SectionConcepts | None, str | None, dict]:
     """Extract one section's concepts. Returns ``(section_concepts, error, meta)`` where
     ``meta`` carries drop accounting (raw/gated/malformed) and the chunk count."""
@@ -518,7 +530,7 @@ def _extract_one_section_concepts(
         piece = inp if len(parts) == 1 else replace(inp, markdown=part)
         messages = [
             {"role": "system", "content": build_concept_system_prompt()},
-            {"role": "user", "content": build_user_prompt(piece)},
+            {"role": "user", "content": build_user_prompt(piece, outline)},
         ]
         obj = None
         for _ in range(3):
@@ -545,6 +557,79 @@ def _extract_one_section_concepts(
     )
 
 
+CONSOLIDATE_SCHEMA = {
+    "type": "object",
+    "properties": {"groups": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"name": {"type": "string"},
+                       "members": {"type": "array", "items": {"type": "integer"}},
+                       "home": {"type": "string"}},
+        "required": ["name", "members", "home"]}}},
+    "required": ["groups"],
+}
+
+
+def consolidate_chapter(results: list[SectionConcepts], outline: str,
+                        model: str | None) -> tuple[list[SectionConcepts], list[dict]]:
+    """One concept, one home, per chapter (human, 2026-12-11). Extraction sees one section at a
+    time, so "Backpropagation" came out of three sections and near-duplicates ("Vectorized
+    forward pass" / "Vectorized forward propagation") each became a concept. One call groups
+    names for the same idea; the member in the group's home section is kept (renamed to the
+    group's name) and the rest are dropped. Intended variants (one-sample vs m-sample; dz, dW
+    and db) stay apart. A failed call changes nothing. Returns (results, merged groups)."""
+    flat = [(i, c) for i, sc in enumerate(results) for c in sc.concepts]
+    if len(flat) < 2:
+        return results, []
+    listing = "\n".join(f"[{n}] {c.name} ({c.kind}) - {results[i].section_key}: {c.signal[:160]}"
+                         for n, (i, c) in enumerate(flat))
+    obj, err = ollama_structured_completion([
+        {"role": "system", "content":
+            "These concepts were extracted section by section from one chapter, so the same idea can "
+            "appear several times under different names. Merge ONLY names for the same idea: exact "
+            "repeats, synonyms, and the same name with or without notation ('Layer 1 weight gradient' "
+            "and 'Layer 1 weight gradient dW[1]'). Most concepts have no duplicate; when unsure, keep "
+            "them apart. NEVER merge concepts that are different quantities, steps or results, even of "
+            "one computation: dz, dW and db are three concepts; a definition and its interpretation "
+            "are two. Do NOT merge intended variants the chapter teaches separately, such as the "
+            "one-sample and the m-sample (vectorized) form of a computation. Every index appears in "
+            "exactly one group; a concept with no duplicate is a group of one. Give each group a "
+            "short canonical name and its home: the section key that actually explains it, never an "
+            "introduction or summary when another section explains it."},
+        {"role": "user", "content": f"Chapter outline:\n{outline}\n\nConcepts:\n{listing}"},
+    ], CONSOLIDATE_SCHEMA, temperature=0.1, model=model)
+    if err or not obj:
+        return results, [{"error": str(err or "no response")[:200]}]
+    drop: set[int] = set()
+    rename: dict[int, str] = {}
+    merged: list[dict] = []
+    used: set[int] = set()
+    for g in obj.get("groups") or []:
+        idx = [n for n in g.get("members") or [] if isinstance(n, int) and 0 <= n < len(flat) and n not in used]
+        used.update(idx)
+        if len(idx) < 2:
+            continue
+        at_home = [n for n in idx if results[flat[n][0]].section_key == g.get("home")]
+        keep = at_home[0] if at_home else idx[0]
+        name = normalize_concept_name(g.get("name")) or flat[keep][1].name
+        rename[keep] = name
+        drop.update(n for n in idx if n != keep)
+        merged.append({"name": name, "home": results[flat[keep][0]].section_key,
+                       "members": [f"{flat[n][1].name} ({results[flat[n][0]].section_key})" for n in idx]})
+    out: list[SectionConcepts] = []
+    n = 0
+    for i, sc in enumerate(results):
+        kept, seen = [], set()
+        for c in sc.concepts:
+            if n not in drop:
+                c2 = replace(c, name=rename.get(n, c.name))
+                if c2.name.lower() not in seen:
+                    seen.add(c2.name.lower())
+                    kept.append(c2)
+            n += 1
+        out.append(replace(sc, concepts=tuple(kept)))
+    return out, merged
+
+
 async def extract_concepts_document(
     doc_id: str | None = None,
     section_keys: list[str] | None = None,
@@ -552,6 +637,7 @@ async def extract_concepts_document(
     concurrency: int = 3,
     model: str | None = None,
     on_progress=None,
+    write: bool = True,
 ) -> dict:
     """Build concept-lessons for a document (``scope=toc:1`` = one chapter). Background-job
     friendly; failures are isolated per section. ``model`` overrides the extraction model
@@ -581,6 +667,13 @@ async def extract_concepts_document(
             "outcomes": outcomes, "errors": ["no sections with content"],
         }
 
+    # Each chapter's outline (its sections' keys and headings, in reading order) goes with every
+    # section's call, so a section can tell what it previews from what it teaches.
+    outlines: dict[str, list[str]] = {}
+    for sec in sections:
+        outlines.setdefault(chapter_of(sec.section_key), []).append(f"{sec.section_key} {sec.heading}")
+    outline_of = {ch: "\n".join(lines) for ch, lines in outlines.items()}
+
     total = len(sections)
     done = 0
     if on_progress:
@@ -596,7 +689,8 @@ async def extract_concepts_document(
     async def run(idx: int, inp) -> None:
         nonlocal done
         async with sem:
-            sc, err, meta = await asyncio.to_thread(_extract_one_section_concepts, inp, model)
+            sc, err, meta = await asyncio.to_thread(
+                _extract_one_section_concepts, inp, model, outline_of.get(chapter_of(inp.section_key), ""))
             outcome = {"sectionKey": inp.section_key, "heading": inp.heading, **meta}
             if err:
                 errors.append(f"{inp.section_key}: {err}")
@@ -615,10 +709,21 @@ async def extract_concepts_document(
     if on_progress:
         on_progress(total, total, "finalizing")
 
-    results = [sc for _, sc in sorted(indexed, key=lambda pair: pair[0])]
+    results = merge_by_section([sc for _, sc in sorted(indexed, key=lambda pair: pair[0])])
+    by_chapter: dict[str, list[SectionConcepts]] = {}
+    for sc in results:
+        by_chapter.setdefault(chapter_of(sc.section_key), []).append(sc)
+    consolidated: list[SectionConcepts] = []
+    merges: list[dict] = []
+    use_model = model or _extract_model()
+    for ch, scs in by_chapter.items():
+        got, groups = await asyncio.to_thread(consolidate_chapter, scs, outline_of.get(ch, ""), use_model)
+        consolidated.extend(got)
+        merges.extend({"chapter": ch, **g} for g in groups)
     total_concepts = 0
-    for sc in merge_by_section(results):
-        write_section_concepts(sc)
+    for sc in consolidated:
+        if write:
+            write_section_concepts(sc)
         total_concepts += len(sc.concepts)
 
     # No embedding-based dedup (resolution): each section contributes its key concepts (name +
@@ -635,6 +740,9 @@ async def extract_concepts_document(
         "extracted": len(results),
         "concepts": total_concepts,
         "outcomes": outcomes,
+        "merged": merges,
         "seconds": round(time.time() - t0, 1),
         "errors": errors,
+        **({} if write else {"preview": [{"sectionKey": sc.section_key,
+                                          "concepts": [c.name for c in sc.concepts]} for sc in consolidated]}),
     }
