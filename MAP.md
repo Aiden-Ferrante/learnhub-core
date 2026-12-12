@@ -190,6 +190,7 @@ Assembly point: [`engine/app/main.py`](engine/app/main.py) — middleware, route
 | [`gen.py`](engine/app/process/packs/gen.py) | Generator specs: one skill, new numbers on every seed; a snippet's printed output is the answer |
 | [`sandbox.py`](engine/app/process/packs/sandbox.py) | Runs a generator's Python snippets in a limited child process behind an AST gate |
 | [`answers.py`](engine/app/process/packs/answers.py) | _(describe me)_ |
+| [`practice.py`](engine/app/process/packs/practice.py) | _(describe me)_ |
 
 ### supplemental/study/ — learning state
 
