@@ -96,6 +96,106 @@ def split_concept(explain: str, names: list[str]) -> tuple[str, str]:
     return (text[hit.end():], hit.group(1)) if hit else (explain, "")
 
 
+TAUGHT_SCHEMA = {
+    "type": "object",
+    "properties": {"concepts": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"name": {"type": "string"}, "taught": {"type": "boolean"},
+                       "reason": {"type": "string"}},
+        "required": ["name", "taught", "reason"]}}},
+    "required": ["concepts"],
+}
+# The human, 2026-12-11: 8.1 "Introduction and Learning Objectives" previews the whole chapter,
+# so its concepts included backpropagation and its questions needed 8.4 and 8.5.
+SCOPE_RULE = ("Also keep=false if answering needs material these sections do not themselves "
+              "explain, such as a formula, procedure or result they only name or preview.")
+
+
+def taught_here(sub: dict[str, Any], body: str, author: str | None) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """Split a subchapter's concepts into (taught, previewed). A concept is taught when the
+    sections explain it well enough to answer questions from them alone; named, listed or
+    promised for later is previewed. A failed call keeps every concept, and says so."""
+    lines = "\n".join(f"- {c['name']}" for c in sub["concepts"])
+    try:
+        got = _ask(
+            "For each concept, decide whether these sections TEACH it: explain it well enough that a "
+            "student could answer application questions from these sections alone. A concept that "
+            "is only named, listed in objectives, summarized in one clause, or promised for later "
+            "is NOT taught here. Copy each name exactly.\n\nConcepts:\n" + lines,
+            body, TAUGHT_SCHEMA, author)
+    except RuntimeError:
+        return sub["concepts"], []
+    verdict = {c["name"].strip().lower(): c["taught"] for c in got.get("concepts") or []}
+    taught = [c for c in sub["concepts"] if verdict.get(c["name"].lower(), True)]
+    return taught, [c for c in sub["concepts"] if c not in taught]
+
+
+MERGE_SCHEMA = {
+    "type": "object",
+    "properties": {"groups": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"name": {"type": "string"},
+                       "members": {"type": "array", "items": {"type": "integer"}},
+                       "home": {"type": "string"}, "reason": {"type": "string"}},
+        "required": ["name", "members", "home", "reason"]}}},
+    "required": ["groups"],
+}
+
+
+def merge_chapter(subs: list[dict[str, Any]], author: str | None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """One concept, one home, across the whole chapter (the human, 2026-12-11: extraction runs
+    per section, so "Backpropagation" appeared in 8.1, 8.4.1 and 8.4.3, and near-duplicates such
+    as "Vectorized forward pass" / "Vectorized forward propagation" each drew their own
+    questions). The model groups true duplicates, keeps intended variants apart (one-sample
+    vs m-sample), and names the subchapter that teaches each group. Returns (subs with their
+    concepts reassigned, merged groups). A failed call, a missing concept or an unknown home
+    falls back to the concept's own subchapter, so nothing is lost silently."""
+    flat = [(s["sub"], c) for s in subs for c in s["concepts"]]
+    if not flat:
+        return subs, []
+    heads = {s["sub"]: s["title"] for s in subs}
+    listing = "\n".join(f"[{i}] {c['name']} ({c['kind']}) - {c['sectionKey']}, in {sub} {heads[sub]}"
+                         for i, (sub, c) in enumerate(flat))
+    homes = "\n".join(f"- {k}: {t}" for k, t in heads.items())
+    try:
+        got = _ask(
+            "These concepts were extracted section by section from one chapter, so the same idea can "
+            "appear several times under different names. Merge ONLY names for the same idea: exact "
+            "repeats, synonyms, and the same name with or without notation ('Layer 1 weight gradient' "
+            "and 'Layer 1 weight gradient dW[1]'). Most concepts have no duplicate; when unsure, keep "
+            "them apart. NEVER merge concepts that are different quantities, steps or results, even of "
+            "one computation: dz, dW and db are three concepts; a definition and its interpretation "
+            "are two; 'Residual' is not 'Gradient descent'. Do NOT merge intended variants the chapter "
+            "teaches separately, such as the one-sample and the m-sample (vectorized) form of a "
+            "computation. Every index appears in exactly one group; a concept with no duplicate is a "
+            "group of one. Give each group a clear name and its home: the subchapter that actually "
+            "explains it, never one that only previews it (an introduction or objectives list) when "
+            "another explains it.\n\nSubchapters:\n" + homes + "\n\nConcepts:\n" + listing,
+            "Group the concepts above.", MERGE_SCHEMA, author)
+    except RuntimeError:
+        return subs, []
+    used: set[int] = set()
+    placed: dict[str, list[dict[str, Any]]] = {s["sub"]: [] for s in subs}
+    merged = []
+    for g in got.get("groups") or []:
+        idx = [i for i in g["members"] if isinstance(i, int) and 0 <= i < len(flat) and i not in used]
+        if not idx:
+            continue
+        used.update(idx)
+        home = g["home"] if g["home"] in placed else flat[idx[0]][0]
+        first = flat[idx[0]][1]
+        placed[home].append({"name": g["name"].strip() or first["name"], "kind": first["kind"],
+                             "sectionKey": first["sectionKey"],
+                             "aliases": [flat[i][1]["name"] for i in idx]})
+        if len(idx) > 1:
+            merged.append({"name": g["name"], "home": home, "members": [flat[i][1]["name"] for i in idx]})
+    for i, (sub, c) in enumerate(flat):  # anything the model left out stays where it was
+        if i not in used:
+            placed[sub].append({**c, "aliases": [c["name"]]})
+    out = [{**s, "concepts": placed[s["sub"]], "target": target_for(len(placed[s["sub"]]))} for s in subs]
+    return out, merged
+
+
 def author_subchapter(sub: dict[str, Any], sections: list[Any], skills: dict[str, dict[str, Any]],
                       choices: int, author: str | None, judge: str | None) -> dict[str, Any]:
     """One subchapter → {items, receipt}. Pure of the database, like author_unit."""
@@ -104,7 +204,9 @@ def author_subchapter(sub: dict[str, Any], sections: list[Any], skills: dict[str
     listing = "\n".join(f"- {sid}: {s['label']}" for sid, s in skills.items())
     dropped: list[dict[str, str]] = []
     items: list[dict[str, Any]] = []
-    concepts = sub["concepts"]
+    concepts, previewed = taught_here(sub, body, author)
+    target = target_for(len(concepts))
+    per: dict[str, int] = {}
     for start in range(0, len(concepts), BATCH):
         batch = concepts[start:start + BATCH]
         lines = "\n".join(f"- {c['name']} ({c['kind']})" for c in batch)
@@ -116,7 +218,9 @@ def author_subchapter(sub: dict[str, Any], sections: list[Any], skills: dict[str
                 "is a plausible misunderstanding; no 'all of the above'; the key must not be the "
                 "longest choice by habit. Set skillId to the chapter skill the question exercises "
                 "(from the list) and start `explain` with the concept's name in square brackets, e.g. "
-                "[Hidden layer]. Write no written questions: leave `written` empty.\n\n"
+                "[Hidden layer]. Test the concept only as far as these sections explain it: never "
+                "need a formula, procedure or result that they only name or preview. Write no "
+                "written questions: leave `written` empty.\n\n"
                 f"Concepts:\n{lines}\n\nChapter skills:\n{listing}",
                 body, concept_set_schema(choices), author)
         except RuntimeError as e:
@@ -141,6 +245,10 @@ def author_subchapter(sub: dict[str, Any], sections: list[Any], skills: dict[str
                 dropped.append({"kind": "mcq", "what": what, "reason": flaw})
                 continue
             explain, concept = split_concept(m.get("explain") or "", [c["name"] for c in batch])
+            if per.get(concept.lower(), 0) >= PER_CONCEPT:
+                dropped.append({"kind": "mcq", "what": what, "reason": f"over {PER_CONCEPT} for {concept}"})
+                continue
+            per[concept.lower()] = per.get(concept.lower(), 0) + 1
             s = skills[m["skillId"]]
             items.append({
                 "skill": m["skillId"], "skill_label": s["label"], "weight": s.get("weight", 1),
@@ -149,8 +257,9 @@ def author_subchapter(sub: dict[str, Any], sections: list[Any], skills: dict[str
                 "payload": {"stem": m["stem"], "choices": m["choices"], "answer": m["answerIndex"],
                             "explain": explain, "pool": "sub", "sub": sub["sub"], "concept": concept},
             })
-    items = judged(items, body, choices, judge, dropped)
-    receipt = {"title": sub["title"], "concepts": len(concepts), "target": sub["target"],
+    items = judged(items, body, choices, judge, dropped, extra=SCOPE_RULE)
+    receipt = {"title": sub["title"], "concepts": len(sub["concepts"]), "taught": len(concepts),
+               "previewed": [c["name"] for c in previewed], "target": target,
                "kept": len(items), "dropped": dropped, "droppedCount": len(dropped)}
     return {"items": items, "receipt": receipt}
 
@@ -191,7 +300,17 @@ def build_unit_practice(pack: str, unit: dict[str, Any], doc: str, choices: int,
         skills = _unit_skills(conn, unit["key"])
     if not skills:
         return {"error": "the chapter has no skills yet; build the pack first"}
-    subs = [s for s in subchapters(doc, unit["section_key"]) if s["target"]]
+    subs, merged = merge_chapter([s for s in subchapters(doc, unit["section_key"]) if s["target"]], author)
+    with db() as conn:
+        conn.execute("UPDATE pack_units SET receipt = COALESCE(receipt, '{}'::jsonb) || "
+                     "jsonb_build_object('practiceMerged', %(m)s::jsonb) WHERE key = %(u)s",
+                     {"m": Json(merged), "u": unit["key"]})
+    for s in subs:  # every concept moved elsewhere: clear the old pool, say why
+        if not s["target"]:
+            _store_sub(pack, unit["key"], s["sub"], {"items": [], "receipt": {
+                "title": s["title"], "concepts": 0, "taught": 0, "target": 0, "kept": 0,
+                "note": "every concept here is taught in another subchapter"}})
+    subs = [s for s in subs if s["target"]]
     kept = 0
     for n, sub in enumerate(subs):
         sections = load_section_blocks(doc, scope=sub["sub"], coalesce=True)

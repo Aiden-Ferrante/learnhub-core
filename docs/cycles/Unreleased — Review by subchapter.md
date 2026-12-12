@@ -49,6 +49,49 @@ question counts, "All subchapters · 152 questions" (149 new + 3 older skill-lev
 Not yet observed: New set after answering in the browser (answering writes a real grade to the
 human's schedule). Unseen-first ordering checked through the API and code only.
 
+## Round 2 — 2026-12-11: subchapter scope, duplicates, card progress
+**Problems (human).** 8.1's questions were too advanced: the rest of the chapter bled in. Concepts
+repeat across a chapter's subchapters. Chapter cards report no progress.
+
+**Causes.** 8.1 is "Introduction and Learning Objectives": extraction took its preview of the chapter
+as concepts taught there (Backpropagation, One-sample backpropagation equations, …); about 6 of its
+14 questions needed 8.4/8.5. Extraction runs per section with no cross-section dedupe (Backpropagation
+×3, Shallow neural network ×3 across 8.x; near-duplicates such as Vectorized forward pass /
+Vectorized forward propagation). The cards' "% studied" was concept-flashcard coverage: CSE-5709 had
+0 concept review rows and 16 skill rows. Card exam lines were the browser-only demo.
+
+**Decisions (human).** Options 1+2 (taught-here filter + concept labels); chapter-level merge in the
+practice layer, not in extraction (no migration, review history untouched); segments, Practise =
+concepts answered correctly once; leave 8.1 out of Review. Extraction model stays Sonnet (it already
+was since 2026-12-08; the problem was the prompt, not the model).
+
+**Test.** Taught-here dry run: 8.1 taught 3/7 (previewed: Backpropagation, Weight matrix shape rule,
+One-sample backpropagation equations, Vectorization across samples); 8.2–8.5 all taught.
+First merge run over-merged: 77 → 37 concepts (dz/dW/db folded into "Output-layer gradients",
+"Residual" into "Gradient descent"), and with no per-concept cap one concept drew 8 questions. Rule
+tightened (merge only names for the same idea; different quantities or steps never) and capped at 2;
+dry run 77 → 69 with 8 merges, all true duplicates. Final run: 77 → 67, 10 merges (one borderline:
+One-hidden-layer forward computation + Vectorized forward pass).
+
+| Subchapter | Concepts | Target | Kept | Dropped |
+|---|---|---|---|---|
+| 8.1 | 0 (all taught later) | 0 | 0 | 0 |
+| 8.2 | 10 | 20 | 19 | 5 |
+| 8.3 | 19 | 38 | 36 | 3 |
+| 8.4 | 21 | 42 | 39 | 3 |
+| 8.5 | 17 | 34 | 31 | 3 |
+
+Drops: 6 over the per-concept cap, 1 evidence not found, 7 judge (gives answer away, points at the
+source's code, duplicate of another item, brings in ReLU). Sample read by Claude: 8.2 stays on the
+logistic-regression recap (residual, db, skipping da); 8.3 on parameter count, symmetry breaking,
+reading $w^{[1]}_{3,2}$, dense connectivity.
+
+Live: Review lists 8.2–8.5 only, cards labelled by concept. Course page cards: Read / Practise / Exam;
+chapter 8 Read 1/6, chapter 1 "Exam best 10% · needs 80%" from real sittings (the demo never showed it).
+
+Not done: chapter page exam card and comprehensive card still use the demo; group headers and the
+course card still use concept coverage; Read stays per browser; 375px not checked for the segments.
+
 ## Open
 - Other chapters have no subchapter pools until their button is pressed.
 - Acceptance and version: the human's call.

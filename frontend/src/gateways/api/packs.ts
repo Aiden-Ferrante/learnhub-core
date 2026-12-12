@@ -87,6 +87,8 @@ export type LearnQuestion = {
   computedAnswer?: string
   explain?: string
   steps?: Step[]
+  /** Subchapter practice only: the concept the question tests (shown in place of the skill). */
+  concept?: string
 }
 
 export type LearnUnit = {
@@ -204,6 +206,9 @@ export type PracticeSub = {
   sub: string
   title: string
   concepts: number
+  /** Concepts the subchapter itself explains (null until written); the rest it only previews. */
+  taught: number | null
+  previewed: string[]
   target: number
   pool: number
   seen: number
@@ -217,6 +222,14 @@ export type PracticeOutline = {
 }
 export const fetchPracticeOutline = (key: string, unit: string, signal?: AbortSignal) =>
   get<PracticeOutline>(`/packs/${enc(key)}/units/${enc(unit)}/practice`, signal)
+/** A chapter card's server-side segments: practice concepts answered correctly once, and the
+ *  chapter exam's best finished sitting. */
+export type ChapterProgress = {
+  practise: { done: number; total: number }
+  exam: { best: number; last: number; attempts: number; passed: boolean } | null
+}
+export const fetchChapterProgress = (doc: string, signal?: AbortSignal) =>
+  get<{ chapters: Record<string, ChapterProgress> }>(`/packs/chapter-progress?doc=${enc(doc)}`, signal)
 export const buildPractice = (key: string, signal?: AbortSignal) =>
   post<{ ok: true }>(`/packs/${enc(key)}/practice/build`, undefined, signal)
 export const fetchUnit = (key: string, unit: string, signal?: AbortSignal) =>

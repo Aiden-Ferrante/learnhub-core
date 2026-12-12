@@ -97,7 +97,7 @@ function ReviewBySubchapter({ packKey, unit, packHref }: { packKey: string; unit
           <div className="flex flex-col gap-4">
             <Sheet
               title="By subchapter"
-              description="Each subchapter gets two practice questions for every concept it teaches."
+              description="Each subchapter gets two practice questions for every concept it teaches. Concepts it only previews are left to the subchapter that teaches them."
             >
               <div className="flex flex-col gap-1">
                 <SubRow
@@ -125,7 +125,7 @@ function ReviewBySubchapter({ packKey, unit, packHref }: { packKey: string; unit
               ) : missing.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-3">
                   <Button size="sm" onClick={() => write.fire()} disabled={write.pending}>
-                    {write.pending ? "Starting…" : `Write ${target} practice questions`}
+                    {write.pending ? "Starting…" : `Write up to ${target} practice questions`}
                   </Button>
                   <span className="text-meta text-muted-foreground">
                     {missing.length} of {subs.length} subchapters have no pool of their own yet. Takes several minutes.
@@ -154,9 +154,11 @@ function ReviewBySubchapter({ packKey, unit, packHref }: { packKey: string; unit
 }
 
 function subMeta(s: PracticeSub) {
-  if (s.error) return `${s.concepts} concepts · writing failed`
-  const qs = s.written ? `${s.pool} questions` : `${s.pool} of ${s.target} questions`
-  return `${s.concepts} concepts · ${qs}${s.seen ? ` · ${s.seen} answered` : ""}`
+  const concepts =
+    s.taught != null && s.taught < s.concepts ? `${s.taught} of ${s.concepts} concepts taught here` : `${s.concepts} concepts`
+  if (s.error) return `${concepts} · writing failed`
+  const qs = s.written ? `${s.pool} questions` : `${s.pool} of up to ${s.target} questions`
+  return `${concepts} · ${qs}${s.seen ? ` · ${s.seen} answered` : ""}`
 }
 
 function SubRow({ label, meta, active, onClick }: { label: string; meta: string; active: boolean; onClick: () => void }) {

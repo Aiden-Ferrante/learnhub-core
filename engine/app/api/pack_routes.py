@@ -26,6 +26,12 @@ def api_pack_create(body: dict = Body(...)) -> JSONResponse:
                                   str(body.get("scopeNotes") or ""), body.get("examDate")))
 
 
+@router.get("/api/packs/chapter-progress")
+def api_chapter_progress(doc: str = Query(...)) -> JSONResponse:
+    """Per chapter: practice concepts answered correctly once, and the chapter exam's best score."""
+    return _out(packs.chapter_progress(doc))
+
+
 @router.get("/api/packs/presets")
 def api_presets(doc: str | None = Query(None)) -> JSONResponse:
     return _out(packs.presets(doc))

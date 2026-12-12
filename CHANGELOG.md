@@ -8,6 +8,16 @@ commit.
 ## [Unreleased]
 
 ### Added
+- **Chapter cards show Read / Practise / Exam segments** in place of "% studied". Read = the
+  chapter's reading steps marked read (this browser); Practise = the chapter's practice concepts
+  answered correctly at least once; Exam = best finished sitting of the chapter exam against 80 %.
+  `GET /api/packs/chapter-progress?doc=`; correct answers are recorded from now on (`correct:` marks).
+- **One concept, one home, per chapter** for Review: a Sonnet pass merges duplicate concepts across a
+  chapter's subchapters (same idea under different names) and assigns each to the subchapter that
+  teaches it; intended variants (one-sample vs m-sample, dz vs dW vs db) stay apart. A second pass
+  drops concepts a subchapter only previews, and the judge rejects questions that need material the
+  subchapter doesn't explain. Intro subchapters whose concepts are all taught later have no pool
+  (CSE-5709 8.1, the human's choice). Question cards are labelled by concept.
 - **Chapter Review by subchapter.** Each subchapter (8.1, 8.2, …) has its own practice pool, sized
   to its concepts: two scenario MCQs per distinct concept, minimum 4. Summary, exercise and solution
   subchapters are skipped. Written by `engine/app/process/packs/practice.py` with the pack checks
@@ -28,6 +38,10 @@ commit.
   their own text, oversized and unmatched blocks.
 
 ### Fixed
+- **Chapter cards showed 0 % studied for everything.** The share was concept-flashcard coverage, which
+  nothing has fed since Review moved to scenario questions (2026-12-08). Replaced by the segments above.
+- **At most 2 practice questions per concept** (one concept had drawn 8).
+- Process page no longer says concept extraction runs on the local model (it is Sonnet since 2026-12-08).
 - **Review's "New set" draws new questions.** Chapter 8 had 3 practice questions, so every set was
   the same 3 reshuffled. Answers now mark the question seen (`itemKey` on `/grade`); sets lead with
   unanswered questions and say when a subchapter's pool is used up.

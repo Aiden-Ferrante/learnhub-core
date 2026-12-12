@@ -25,12 +25,15 @@ import { cn } from "@/kit/lib/utils"
 import {
   Bar,
   chaptersHref,
+  chapterSteps,
   contains,
+  EXTRA,
   DemoControls,
   pct,
   plainTitle,
   useChapters,
 } from "@/surfaces/library/chapter-cards"
+export { chapterSteps } from "@/surfaces/library/chapter-cards"
 import { ReviewCard } from "@/surfaces/library/chapter-review-card"
 import { coverColor } from "@/surfaces/library/cover"
 import { PASS_MARK, useDemoExams } from "@/surfaces/library/demo-exams"
@@ -50,14 +53,6 @@ function conceptsOf(node: LearnTreeNode): Concept[] {
   }
   walk(node)
   return out
-}
-
-const EXTRA = /^(exercises?|solutions?|answers?|problems?|notes|references|bibliography|further reading|projects?)\b/i
-
-/** A chapter's steps: its reading sections, in order. Shared by the path and the step reader
- *  so both count the same steps. */
-export function chapterSteps(chapter: LearnTreeNode): LearnTreeNode[] {
-  return chapter.children.filter((s) => s.isSection && s.sectionKey && !EXTRA.test(plainTitle(s)))
 }
 
 /** What a step is called: the book's own section number (6.1, 6.2 …; human, 2026-11-21),

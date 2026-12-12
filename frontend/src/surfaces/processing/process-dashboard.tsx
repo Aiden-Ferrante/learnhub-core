@@ -36,7 +36,7 @@ export function ProcessDashboard() {
     <div className="space-y-4">
       <PageHeader
         title="Process"
-        description="Build each chapter's concept layer — extraction runs on your local model, one chapter at a time."
+        description="Build each chapter's concept layer — extraction runs on Claude Sonnet by default, one chapter at a time."
         actions={
           <Button type="button" variant="ghost" size="sm" className="h-8 gap-1.5 text-micro" onClick={refresh}>
             <RefreshCw className="h-3.5 w-3.5" />

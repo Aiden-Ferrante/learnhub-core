@@ -133,6 +133,7 @@ export const qk = {
   packReviewSet: (key: string) => [...roots.packDraw, key, "review"],
   /** A chapter Review set; `n` draws a new one. */
   packPractice: (key: string, n: number, sub = "") => [...roots.packDraw, key, "practice", sub, n],
+  packChapterProgress: (doc: string) => [...roots.packs, doc, "chapter-progress"],
   packPracticeOutline: (key: string, unit: string) => [...roots.pack, key, "practice", unit],
   packUnit: (key: string, unit: string) => [...roots.packDraw, key, "unit", unit],
   /** One sitting; sittingResults lives under it. */

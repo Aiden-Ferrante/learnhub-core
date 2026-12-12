@@ -217,7 +217,7 @@ def grade_learn(pack: str, skill: str, correct: bool, item: str | None = None) -
     question also counts as answered, so the next practice set leads with ones you haven't seen."""
     with db() as conn:
         if item:
-            _see(conn, pack, [f"practice:{item}"])
+            _see(conn, pack, [f"practice:{item}"] + ([f"correct:{item}"] if correct else []))
         p = conn.execute("SELECT doc_id FROM exam_packs WHERE key = %(k)s", {"k": pack}).fetchone()
         it = conn.execute("SELECT skill_label, section_key FROM pack_items WHERE pack_key = %(k)s "
                           "AND skill = %(s)s LIMIT 1", {"k": pack, "s": skill}).fetchone()
@@ -446,8 +446,9 @@ def practice_outline(pack: str, unit: str) -> dict[str, Any]:
     for s in subchapters(p["doc_id"], u["section_key"]):
         mine = [i for i in items if _in_sub(i, s["sub"])]
         r = receipts.get(s["sub"]) or {}
-        subs.append({"sub": s["sub"], "title": s["title"], "concepts": len(s["concepts"]),
-                     "target": s["target"], "pool": len(mine),
+        subs.append({"sub": s["sub"], "title": s["title"], "concepts": r.get("concepts", len(s["concepts"])),
+                     "taught": r.get("taught"), "previewed": r.get("previewed") or [],
+                     "target": r.get("target", s["target"]), "pool": len(mine),
                      "seen": sum(i["key"] in seen for i in mine),
                      "written": bool(r), "error": r.get("error")})
     job = next((j for j in reversed(list_builds(p["doc_id"], kind="pack").get("builds") or [])
@@ -455,6 +456,43 @@ def practice_outline(pack: str, unit: str) -> dict[str, Any]:
     building = bool(job and job.get("status") in ("queued", "running"))
     progress = {"done": job.get("done"), "total": job.get("total"), "phase": job.get("phase")} if building else None
     return {"subchapters": subs, "building": building, "progress": progress}
+
+
+CHAPTER_PACK = " · chapter exam"  # the frontend's chapterPackTitle suffix
+PASS_MARK = 80
+
+
+def chapter_progress(doc: str) -> dict[str, Any]:
+    """The chapter cards' Practise and Exam segments (the human, 2026-12-11: progress was
+    concept-flashcard coverage, which nothing feeds since Review moved to scenario questions).
+    Practise = the chapter's practice concepts answered correctly at least once; Exam = the
+    chapter exam's finished sittings, best score against the 80 % pass mark. Read stays in the
+    browser with the reader's marks."""
+    with db() as conn:
+        packs = conn.execute(
+            "SELECT p.key, u.section_key FROM exam_packs p JOIN pack_units u ON u.pack_key = p.key "
+            "WHERE p.doc_id = %(d)s AND p.title LIKE %(t)s AND p.status <> 'failed'",
+            {"d": doc, "t": "%" + CHAPTER_PACK}).fetchall()
+        out: dict[str, Any] = {}
+        for p in packs:
+            items = [i for i in _items(conn, p["key"]) if (i["payload"] or {}).get("pool") == "sub"]
+            seen = _seen(conn, p["key"])
+            concepts: dict[str, bool] = {}
+            for i in items:
+                c = ((i["payload"] or {}).get("concept") or i["skill_label"]).strip().lower()
+                concepts[c] = concepts.get(c, False) or f"correct:{i['key']}" in seen
+            scores = []
+            for st in conn.execute("SELECT questions, answers FROM pack_sittings WHERE pack_key = %(p)s "
+                                   "AND status = 'finished' ORDER BY finished_at", {"p": p["key"]}).fetchall():
+                m = mark(st["questions"], st["answers"])
+                if m["total"]:
+                    scores.append(round(100 * m["good"] / m["total"]))
+            out[p["section_key"]] = {
+                "practise": {"done": sum(concepts.values()), "total": len(concepts)},
+                "exam": ({"best": max(scores), "last": scores[-1], "attempts": len(scores),
+                          "passed": max(scores) >= PASS_MARK} if scores else None),
+            }
+    return {"chapters": out}
 
 
 def build_practice(pack: str) -> dict[str, Any]:

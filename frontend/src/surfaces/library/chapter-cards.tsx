@@ -20,6 +20,8 @@ import { displaySectionTitle, numberSections, type LearnTreeNode } from "@/gatew
 import type { SectionMemory } from "@/gateways/api/progress"
 import { fetchCourseReviewQueue } from "@/gateways/api/review"
 import { qk, useApi } from "@/kit/data"
+import { useReadSteps } from "@/kit/lib/read-steps"
+import { fetchChapterProgress, type ChapterProgress } from "@/gateways/api/packs"
 import { cn } from "@/kit/lib/utils"
 import { ChapterCardMenu, extractionLine, useChapterExtractions } from "@/surfaces/library/chapter-card-menu"
 import { GroupHeader, GroupNameDialog } from "@/surfaces/library/chapter-group-ui"
@@ -28,7 +30,7 @@ import { useChapterGroups } from "@/surfaces/library/use-chapter-groups"
 import { CountsToward } from "@/surfaces/programs"
 import { CourseStats } from "@/surfaces/library/course-stats"
 import { coverColor } from "@/surfaces/library/cover"
-import { PASS_MARK, useDemoExams, type ExamRecord } from "@/surfaces/library/demo-exams"
+import { PASS_MARK, useDemoExams } from "@/surfaces/library/demo-exams"
 import { StudyHeatmap } from "@/surfaces/library/study-heatmap"
 import type { CourseData } from "@/surfaces/library/use-course-data"
 import { useCourseHome } from "@/surfaces/library/use-course-home"
@@ -42,6 +44,14 @@ export function contains(node: LearnTreeNode, key: string): boolean {
 /** The heading without a leading number or dash: the card and header show the number big. */
 export function plainTitle(node: LearnTreeNode): string {
   return displaySectionTitle(node.label, node.title).replace(/^\s*\d+(\.\d+)*\s*[.:)]?\s*/, "").replace(/^[\s–—-]+/, "")
+}
+
+export const EXTRA = /^(exercises?|solutions?|answers?|problems?|notes|references|bibliography|further reading|projects?)\b/i
+
+/** A chapter's steps: its reading sections, in order. Shared by the path and the step reader
+ *  so both count the same steps. */
+export function chapterSteps(chapter: LearnTreeNode): LearnTreeNode[] {
+  return chapter.children.filter((s) => s.isSection && s.sectionKey && !EXTRA.test(plainTitle(s)))
 }
 
 export function pct(m: SectionMemory | undefined): number {
@@ -98,10 +108,38 @@ export function Bar({ value, color, className }: { value: number; color: string;
   )
 }
 
-function ExamLine({ rec }: { rec: ExamRecord | undefined }) {
-  if (!rec) return <span className="text-meta text-muted-foreground">Exam not taken</span>
-  if (rec.passed) return <span className="text-meta font-medium text-ink-ok">✓ Exam passed · {rec.best}%</span>
-  return <span className="text-meta text-ink-warn">Exam {rec.last}% · needs {PASS_MARK}%</span>
+/** A chapter card's progress, one segment per part of the chapter path (the human, 2026-12-11:
+ *  segments, not one number; Practise = concepts answered correctly once). Read comes from the
+ *  reader's marks in this browser; Practise and Exam from the server (chapter-progress). */
+function Segments({ read, total, prog, color }: { read: number; total: number; prog: ChapterProgress | undefined; color: string }) {
+  const p = prog?.practise
+  const exam = prog?.exam
+  return (
+    <span className="flex flex-col gap-1">
+      <Segment label="Read" done={read} total={total} color={color} />
+      <Segment label="Practise" done={p?.done ?? 0} total={p?.total ?? 0} color={color} empty="none yet" />
+      <span className="grid grid-cols-[4.5rem_1fr] items-center gap-2 text-meta">
+        <span className="text-muted-foreground">Exam</span>
+        {!exam ? (
+          <span className="text-muted-foreground">not taken</span>
+        ) : exam.passed ? (
+          <span className="font-medium text-ink-ok">✓ passed · {exam.best}%</span>
+        ) : (
+          <span className="text-ink-warn">best {exam.best}% · needs {PASS_MARK}%</span>
+        )}
+      </span>
+    </span>
+  )
+}
+
+function Segment({ label, done, total, color, empty }: { label: string; done: number; total: number; color: string; empty?: string }) {
+  return (
+    <span className="grid grid-cols-[4.5rem_1fr_auto] items-center gap-2 text-meta">
+      <span className="text-muted-foreground">{label}</span>
+      {total > 0 ? <Bar value={Math.round((100 * done) / total)} color={color} /> : <span className="text-muted-foreground/60">{empty}</span>}
+      <span className="tabular-nums text-muted-foreground">{total > 0 ? `${done}/${total}` : ""}</span>
+    </span>
+  )
 }
 
 export function DemoControls({ onScore, label }: { onScore: (score: number) => void; label: string }) {
@@ -195,6 +233,10 @@ export function ChapterCards({ data }: { data: CourseData }) {
   const by = data.mastery?.bySection ?? {}
   const home = useCourseHome(course, data)
   const exams = useDemoExams(course.id)
+  const { read } = useReadSteps(course.learnDocId ?? undefined)
+  const progress = useApi(qk.packChapterProgress(course.learnDocId ?? ""), (signal) => fetchChapterProgress(course.learnDocId!, signal), {
+    enabled: Boolean(course.learnDocId),
+  })
   const examChapters = chapters.filter((c) => numbers.get(c.id))
   const router = useRouter()
   const extraction = useChapterExtractions(course.learnDocId)
@@ -208,7 +250,10 @@ export function ChapterCards({ data }: { data: CourseData }) {
 
   const renderCard = (c: LearnTreeNode, groupId: string | null) => {
     const num = numbers.get(c.id)
-    const share = pct(by[c.sectionKey!])
+    const steps = chapterSteps(c)
+    const readN = steps.filter((st) => read.has(st.sectionKey!)).length
+    const prog = progress.data?.chapters[c.sectionKey!]
+    const share = readN > 0 || (prog?.practise.done ?? 0) > 0 || prog?.exam ? 1 : 0
     const n = due.get(c.sectionKey!) ?? 0
     const job = extraction.job(c.sectionKey!)
     const line = extractionLine(job)
@@ -238,9 +283,11 @@ export function ChapterCards({ data }: { data: CourseData }) {
           </span>
           <span className="flex-1 text-[15px] font-semibold leading-snug">{plainTitle(c)}</span>
           <span className="flex flex-col gap-1.5">
-            <span className="text-meta tabular-nums text-muted-foreground">{share}% studied</span>
-            <Bar value={share} color={color} />
-            {num ? <ExamLine rec={exams.chapters[c.sectionKey!]} /> : <span className="text-meta text-muted-foreground/60">No exam</span>}
+            {num ? (
+              <Segments read={readN} total={steps.length} prog={prog} color={color} />
+            ) : (
+              <span className="text-meta text-muted-foreground/60">No exam</span>
+            )}
             {line && <span className={cn("text-meta", job?.status === "error" ? "text-ink-danger" : "text-ink-accent")}>{line}</span>}
           </span>
         </Link>

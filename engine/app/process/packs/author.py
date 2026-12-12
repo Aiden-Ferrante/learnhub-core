@@ -345,7 +345,7 @@ def pool_capacity(items: list[dict[str, Any]]) -> int:
 
 
 def judged(items: list[dict[str, Any]], text: str, choices: int, model: str | None,
-           dropped: list[dict[str, str]]) -> list[dict[str, Any]]:
+           dropped: list[dict[str, str]], extra: str = "") -> list[dict[str, Any]]:
     """A second model checks each exam-facing item against the book. A failed judge call
     drops nothing but says so: an unjudged item is counted, never passed silently."""
     exam = [i for i in items if i["role"] == "exam" or i["qtype"] == "mcq"]
@@ -362,7 +362,7 @@ def judged(items: list[dict[str, Any]], text: str, choices: int, model: str | No
     try:
         got = _ask("Judge each exam item against the sections. keep=false if it is unsupported by "
                    "them, the key is wrong, it is ambiguous, or the question gives away its answer. "
-                   "Give a short reason.", text + "\n\nItems:\n" + "\n\n".join(lines),
+                   + (extra + " " if extra else "") + "Give a short reason.", text + "\n\nItems:\n" + "\n\n".join(lines),
                    PackVerdictSet, model)
     except RuntimeError as e:
         dropped.append({"kind": "judge", "what": f"{len(exam)} items left unjudged", "reason": str(e)[:120]})

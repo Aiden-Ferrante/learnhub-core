@@ -46,7 +46,7 @@ export function QuestionCard({ q, packKey, onAnswered }: { q: LearnQuestion; pac
   return (
     <Sheet as="article">
       <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
-        <span>{q.skillLabel}</span>
+        <span title={q.concept ? q.skillLabel : undefined}>{q.concept || q.skillLabel}</span>
         <span className="font-mono">{ORIGIN[q.origin] ?? q.origin} · {cite(q.sectionKey)}</span>
       </div>
       <Prose text={q.stem} />
