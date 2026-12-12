@@ -1,5 +1,5 @@
 /** Practicing — exam packs: chapters of one textbook built into Learn plus an exam pool,
- *  with their own Today / Learn / Exam / Results tabs. The old practice session, exam
+ *  with their own Today / Exam / Results tabs (learning is the chapter Review). The old practice session, exam
  *  mode and match game were deleted in v0.25.0 (docs/ui-spec.md §1); packs replace them.
  *
  *  This file is the surface's HUB: the only legal import surface from outside.
