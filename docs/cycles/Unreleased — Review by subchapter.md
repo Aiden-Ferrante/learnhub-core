@@ -1,0 +1,54 @@
+# Unreleased — Review by subchapter
+
+Opened 2026-12-11. Not tagged: the human decides the version and acceptance.
+
+## Problem (human)
+1. On a chapter's Review, "New set" showed no new set.
+2. Practice should exist for each subchapter, and its size should be proportionate to the
+   concepts/skills in that subchapter. 15 questions was far too few.
+
+Cause of 1: the authoring step wrote 3 practice MCQs per chapter *skill*. CSE-5709 chapter 8's
+pack held 3 practice MCQs in all, so a 15-question set was always the same 3 shuffled.
+
+## Plan
+- Pool per subchapter = 2 × distinct concepts (ext_concepts), minimum 4; skip summary, exercise and
+  solution subchapters. Authored in batches of 8 concepts, same checks as exam items, judged by Opus.
+- Items stay role `learn` (never on an exam paper), tagged `payload.pool = "sub"`, `sub`, `concept`;
+  each grades one of the chapter's skills.
+- Serving: unanswered first, then repeats; answering marks the item seen (`pack_seen`, prefix
+  `practice:`). Review page: subchapter list with counts, set of 10 per subchapter or all.
+- No migration (payload is jsonb).
+
+## Test — real data, CSE-5709 chapter 8 (pack d2dd9c27…)
+Sizing from the stored concepts (dry run, before writing):
+
+| Subchapter | Concepts | Target | Kept | Dropped |
+|---|---|---|---|---|
+| 8.1 Introduction and Learning Objectives | 7 | 14 | 14 | 0 |
+| 8.2 Logistic Regression Recap | 11 | 22 | 22 | 0 |
+| 8.3 Shallow Neural Network: One Hidden Layer | 20 | 40 | 38 | 2 |
+| 8.4 Training with One Sample | 21 | 42 | 41 | 1 |
+| 8.5 Training with m > 1 Samples | 18 | 36 | 34 | 3 |
+
+8.6 Chapter Summary, 8.7 Exercises and 8.8 Solutions skipped. Drops: 4 evidence not found or too
+short, 1 judge ("tanh does not appear in the sections").
+
+Run notes: the first run failed on saving 8.1 (`jsonb_set(jsonb, text[], json)` does not exist;
+fixed with `::jsonb`, checked in a rolled-back transaction and one real call before re-running).
+Reading a sample found concept names with brackets ("dW[1]") cut at the first `]`; `split_concept`
+now matches the batch's concept names, and 10 stored items were repaired in place (0 left with a
+stray `]`, 0 with an empty concept).
+
+Read by Claude, six random items: shapes and arithmetic correct (e.g. db for A=(0.9,0.2,0.6,0.3),
+Y=(1,0,0,0) is 0.25), wrong choices are real misunderstandings, no book references.
+
+Live page (`/courses/…/chapters/toc:8/learn`, rebuilt app + learn): lists 8.1–8.5 with concepts and
+question counts, "All subchapters · 152 questions" (149 new + 3 older skill-level items, under 8.3),
+8.1 opens with "14 of 14 not answered yet". The writing notice showed while the job ran.
+
+Not yet observed: New set after answering in the browser (answering writes a real grade to the
+human's schedule). Unseen-first ordering checked through the API and code only.
+
+## Open
+- Other chapters have no subchapter pools until their button is pressed.
+- Acceptance and version: the human's call.

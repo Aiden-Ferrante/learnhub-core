@@ -27,8 +27,8 @@ export function usePack(packKey: string) {
 }
 
 /** One Good/Again on a skill's long-term row. `onSaved` runs only once the grade landed. */
-export function useGradeSkill(packKey: string, skill: string, onSaved?: (correct: boolean) => void) {
-  return useApiMutation((correct: boolean) => gradeSkill(packKey, skill, correct), {
+export function useGradeSkill(packKey: string, skill: string, onSaved?: (correct: boolean) => void, itemKey?: string) {
+  return useApiMutation((correct: boolean) => gradeSkill(packKey, skill, correct, undefined, itemKey), {
     invalidates: packWrites(packKey),
     onSuccess: (_r, correct) => onSaved?.(correct),
   })

@@ -8,6 +8,13 @@ commit.
 ## [Unreleased]
 
 ### Added
+- **Chapter Review by subchapter.** Each subchapter (8.1, 8.2, …) has its own practice pool, sized
+  to its concepts: two scenario MCQs per distinct concept, minimum 4. Summary, exercise and solution
+  subchapters are skipped. Written by `engine/app/process/packs/practice.py` with the pack checks
+  (quoted evidence, choice count, no book references, Opus judge). Practice-only (role `learn`),
+  so exam papers never draw them; each still grades a chapter skill. New chapter packs get these pools
+  when built; existing ones via the page's "Write N practice questions" button
+  (`POST /api/packs/{key}/practice/build`). Outline: `GET /api/packs/{key}/units/{unit}/practice`.
 - **Calendar** replaces Plan (`/calendar`; `/study` redirects). It has three views:
   - **Month:** review load per day against a daily budget, planned work, studied days, and a panel for the selected day.
   - **Week:** seven days, plus a daily budget and a new-concepts-a-day setting.
@@ -21,6 +28,9 @@ commit.
   their own text, oversized and unmatched blocks.
 
 ### Fixed
+- **Review's "New set" draws new questions.** Chapter 8 had 3 practice questions, so every set was
+  the same 3 reshuffled. Answers now mark the question seen (`itemKey` on `/grade`); sets lead with
+  unanswered questions and say when a subchapter's pool is used up.
 - **The engine runs on the GPU again.** Since the 11/26 reboot, a container given the GPU through a
   `deploy.devices` reservation got `cuInit` 999 (CUDA_ERROR_UNKNOWN), so Docling and Kokoro
   quietly ran on the CPU. The `learn` service now uses `runtime: nvidia` alone, and torch is pinned

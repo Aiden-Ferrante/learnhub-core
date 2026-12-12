@@ -28,7 +28,7 @@ export function QuestionCard({ q, packKey, onAnswered }: { q: LearnQuestion; pac
   const grade = useGradeSkill(packKey, q.skill, (ok) => {
     setSelfMarked(true)
     onAnswered?.(ok)
-  })
+  }, q.itemKey)
   const send = (ok: boolean) => {
     last.current = ok
     grade.fire(ok)

@@ -193,8 +193,32 @@ export const fetchToday = (key: string, signal?: AbortSignal) => get<Today>(`/pa
 export const fetchReviewSet = (key: string, signal?: AbortSignal) =>
   get<{ questions: LearnQuestion[] }>(`/packs/${enc(key)}/review`, signal)
 /** The pack's practice MCQs (never its exam pool), interleaved by skill: a chapter's Review. */
-export const fetchPractice = (key: string, limit = 15, signal?: AbortSignal) =>
-  get<{ questions: LearnQuestion[] }>(`/packs/${enc(key)}/practice?limit=${limit}`, signal)
+export type PracticeSet = { questions: LearnQuestion[]; pool: number; unseen: number }
+export const fetchPractice = (key: string, limit = 15, signal?: AbortSignal, sub?: string, unit?: string) =>
+  get<PracticeSet>(
+    `/packs/${enc(key)}/practice?limit=${limit}${sub ? `&sub=${enc(sub)}` : ""}${unit ? `&unit=${enc(unit)}` : ""}`,
+    signal,
+  )
+/** One subchapter's Review pool: its concepts, the size they call for, what is written and answered. */
+export type PracticeSub = {
+  sub: string
+  title: string
+  concepts: number
+  target: number
+  pool: number
+  seen: number
+  written: boolean
+  error: string | null
+}
+export type PracticeOutline = {
+  subchapters: PracticeSub[]
+  building: boolean
+  progress: { done: number | null; total: number | null; phase: string | null } | null
+}
+export const fetchPracticeOutline = (key: string, unit: string, signal?: AbortSignal) =>
+  get<PracticeOutline>(`/packs/${enc(key)}/units/${enc(unit)}/practice`, signal)
+export const buildPractice = (key: string, signal?: AbortSignal) =>
+  post<{ ok: true }>(`/packs/${enc(key)}/practice/build`, undefined, signal)
 export const fetchUnit = (key: string, unit: string, signal?: AbortSignal) =>
   get<LearnUnit>(`/packs/${enc(key)}/units/${enc(unit)}`, signal)
 export const saveProgress = (key: string, unit: string, patch: UnitProgress, signal?: AbortSignal) =>
@@ -202,8 +226,8 @@ export const saveProgress = (key: string, unit: string, patch: UnitProgress, sig
 /** Change a built pack's scope notes; the server reweights its skills in the background. */
 export const saveScopeNotes = (key: string, scopeNotes: string, signal?: AbortSignal) =>
   post<{ ok: true }>(`/packs/${enc(key)}/notes`, { scopeNotes }, signal)
-export const gradeSkill = (key: string, skill: string, correct: boolean, signal?: AbortSignal) =>
-  post(`/packs/${enc(key)}/grade`, { skill, correct }, signal)
+export const gradeSkill = (key: string, skill: string, correct: boolean, signal?: AbortSignal, itemKey?: string) =>
+  post(`/packs/${enc(key)}/grade`, { skill, correct, itemKey }, signal)
 export const startSitting = (key: string, signal?: AbortSignal) =>
   post<Sitting>(`/packs/${enc(key)}/sittings`, undefined, signal)
 export const fetchSitting = (key: string, signal?: AbortSignal) => get<Sitting>(`/sittings/${enc(key)}`, signal)

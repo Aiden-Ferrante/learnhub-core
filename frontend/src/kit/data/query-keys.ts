@@ -132,7 +132,8 @@ export const qk = {
    *  `staleMs: Infinity`; refresh one only through its own retry(). */
   packReviewSet: (key: string) => [...roots.packDraw, key, "review"],
   /** A chapter Review set; `n` draws a new one. */
-  packPractice: (key: string, n: number) => [...roots.packDraw, key, "practice", n],
+  packPractice: (key: string, n: number, sub = "") => [...roots.packDraw, key, "practice", sub, n],
+  packPracticeOutline: (key: string, unit: string) => [...roots.pack, key, "practice", unit],
   packUnit: (key: string, unit: string) => [...roots.packDraw, key, "unit", unit],
   /** One sitting; sittingResults lives under it. */
   sitting: (key: string) => [...roots.sitting, key],

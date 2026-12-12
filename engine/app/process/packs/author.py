@@ -418,6 +418,14 @@ def build_pack(pack: str, on_progress=None) -> dict[str, Any]:
                 raise RuntimeError("chapter has no readable sections")
             built = author_unit(u, sections, fmt, config.get("scopeNotes") or "", share, author, judge)
             _store_unit(pack, u["key"], built)
+            try:  # each subchapter's Review pool; a failure leaves the chapter usable
+                from app.process.packs.practice import build_unit_practice
+                build_unit_practice(pack, u, p["doc_id"], int(fmt.get("choices") or 5))
+            except Exception as e:  # noqa: BLE001
+                with db() as conn:
+                    conn.execute("UPDATE pack_units SET receipt = COALESCE(receipt, '{}'::jsonb) || "
+                                 "jsonb_build_object('practiceError', %(e)s::text) WHERE key = %(u)s",
+                                 {"e": str(e)[:200], "u": u["key"]})
         except Exception as e:  # noqa: BLE001  # one chapter must not sink the pack
             with db() as conn:
                 conn.execute("UPDATE pack_units SET status = 'failed', receipt = %(r)s WHERE key = %(u)s",

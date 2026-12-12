@@ -53,8 +53,20 @@ def api_review(key: str) -> JSONResponse:
 
 
 @router.get("/api/packs/{key}/practice")
-def api_practice(key: str, limit: int = Query(20, ge=1, le=100)) -> JSONResponse:
-    return _out(packs.practice_set(key, limit=limit))
+def api_practice(key: str, limit: int = Query(20, ge=1, le=100), unit: str | None = Query(None),
+                 sub: str | None = Query(None)) -> JSONResponse:
+    return _out(packs.practice_set(key, unit=unit, limit=limit, sub=sub))
+
+
+@router.get("/api/packs/{key}/units/{unit}/practice")
+def api_practice_outline(key: str, unit: str) -> JSONResponse:
+    return _out(packs.practice_outline(key, unit))
+
+
+@router.post("/api/packs/{key}/practice/build")
+def api_practice_build(key: str) -> JSONResponse:
+    """Write each subchapter's practice pool, sized to its concepts (a background job)."""
+    return _out(packs.build_practice(key))
 
 
 @router.get("/api/packs/{key}/units/{unit}")
@@ -75,7 +87,8 @@ def api_notes(key: str, body: dict = Body(...)) -> JSONResponse:
 
 @router.post("/api/packs/{key}/grade")
 def api_grade(key: str, body: dict = Body(...)) -> JSONResponse:
-    return _out(packs.grade_learn(key, str(body.get("skill") or ""), bool(body.get("correct"))))
+    return _out(packs.grade_learn(key, str(body.get("skill") or ""), bool(body.get("correct")),
+                                  str(body.get("itemKey") or "") or None))
 
 
 @router.post("/api/packs/{key}/sittings")

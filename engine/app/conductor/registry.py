@@ -39,6 +39,9 @@ def _run_orient(job: dict[str, Any], ctx) -> dict[str, Any]:
 
 
 def _run_pack(job: dict[str, Any], ctx) -> dict[str, Any]:
+    if job.get("practice"):
+        from app.process.packs.practice import build_practice
+        return build_practice(job["packKey"], on_progress=ctx.progress)
     if job.get("reweight"):
         return reweight_pack(job["packKey"], on_progress=ctx.progress)
     return build_pack(job["packKey"], on_progress=ctx.progress)

@@ -14,7 +14,7 @@ from typing import Any
 
 from psycopg.types.json import Json
 
-from app.gateways import db, enqueue_build
+from app.gateways import db, enqueue_build, list_builds
 from app.process.content import resolve_doc_id, source_id_of
 from app.process.packs import render_unseen
 from app.supplemental.study.pack_logic import draw_paper, mark, public_question, today_plan
@@ -212,9 +212,12 @@ def _grade_skill(doc: str, skill: str, label: str, section: str, grade: int, kin
                   "eventKind": kind}, pack_review_key(src, skill), grade, time.time())
 
 
-def grade_learn(pack: str, skill: str, correct: bool) -> dict[str, Any]:
-    """A Learn test answer: Good or Again on the skill's long-term row."""
+def grade_learn(pack: str, skill: str, correct: bool, item: str | None = None) -> dict[str, Any]:
+    """A Learn test answer: Good or Again on the skill's long-term row. With the item's key the
+    question also counts as answered, so the next practice set leads with ones you haven't seen."""
     with db() as conn:
+        if item:
+            _see(conn, pack, [f"practice:{item}"])
         p = conn.execute("SELECT doc_id FROM exam_packs WHERE key = %(k)s", {"k": pack}).fetchone()
         it = conn.execute("SELECT skill_label, section_key FROM pack_items WHERE pack_key = %(k)s "
                           "AND skill = %(s)s LIMIT 1", {"k": pack, "s": skill}).fetchone()
@@ -379,26 +382,91 @@ def review_set(pack: str) -> dict[str, Any]:
     return {"questions": out}
 
 
-def practice_set(pack: str, unit: str | None = None, limit: int = 20) -> dict[str, Any]:
-    """The pack's practice MCQs (role learn; never the exam pool), interleaved by skill so a
-    short set spans the chapter, shuffled fresh each call. Backs a chapter's Review page."""
+def _practice_seen(conn, pack: str) -> set[str]:
+    return {fp[len("practice:"):] for fp in _seen(conn, pack) if fp.startswith("practice:")}
+
+
+def _in_sub(it: dict[str, Any], sub: str) -> bool:
+    """A practice item belongs to a subchapter by its pool tag, or (for the older skill-level
+    practice MCQs) by the section it cites."""
+    tag = (it["payload"] or {}).get("sub")
+    if tag:
+        return tag == sub
+    sk = it["section_key"] or ""
+    return sk == sub or sk.startswith(sub + ".")
+
+
+def practice_set(pack: str, unit: str | None = None, limit: int = 20, sub: str | None = None) -> dict[str, Any]:
+    """The pack's practice MCQs (role learn; never the exam pool), optionally one subchapter's.
+    Questions you have not answered come first, interleaved by skill so a short set spans the
+    material and shuffled fresh each call; answered ones fill in only once the unseen run out.
+    Backs a chapter's Review page."""
     with db() as conn:
         items = [i for i in _items(conn, pack, unit) if i["role"] == "learn" and i["qtype"] == "mcq"]
+        seen = _practice_seen(conn, pack)
+    if sub:
+        items = [i for i in items if _in_sub(i, sub)]
     rng = random.Random()
-    by_skill: dict[str, list[dict[str, Any]]] = {}
-    for it in items:
-        by_skill.setdefault(it["skill"], []).append(it)
-    for xs in by_skill.values():
-        rng.shuffle(xs)
-    skills = list(by_skill)
-    rng.shuffle(skills)
-    out: list[dict[str, Any]] = []
-    while len(out) < limit and any(by_skill.values()):
-        for sk in skills:
-            if by_skill[sk] and len(out) < limit:
-                it = by_skill[sk].pop()
-                out.append(_learn_q(it, it["payload"]))
-    return {"questions": out}
+
+    def interleave(xs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        by_skill: dict[str, list[dict[str, Any]]] = {}
+        for it in xs:
+            by_skill.setdefault(it["skill"], []).append(it)
+        for ys in by_skill.values():
+            rng.shuffle(ys)
+        skills = list(by_skill)
+        rng.shuffle(skills)
+        out: list[dict[str, Any]] = []
+        while any(by_skill.values()):
+            for sk in skills:
+                if by_skill[sk]:
+                    out.append(by_skill[sk].pop())
+        return out
+
+    fresh = [i for i in items if i["key"] not in seen]
+    order = interleave(fresh) + interleave([i for i in items if i["key"] in seen])
+    out = [_learn_q(it, it["payload"]) for it in order[:limit]]
+    return {"questions": out, "pool": len(items), "unseen": len(fresh)}
+
+
+def practice_outline(pack: str, unit: str) -> dict[str, Any]:
+    """A chapter's Review outline: each subchapter with its concept count, the pool size those
+    concepts call for, the questions written and how many you have answered."""
+    from app.process.packs.practice import subchapters  # lazy: process → study stays one-way
+    with db() as conn:
+        p = conn.execute("SELECT doc_id FROM exam_packs WHERE key = %(k)s", {"k": pack}).fetchone()
+        u = conn.execute("SELECT section_key, receipt FROM pack_units WHERE key = %(u)s AND pack_key = %(k)s",
+                         {"u": unit, "k": pack}).fetchone()
+        if not p or not u:
+            return {"error": "no such chapter"}
+        items = [i for i in _items(conn, pack, unit) if i["role"] == "learn" and i["qtype"] == "mcq"]
+        seen = _practice_seen(conn, pack)
+    receipts = (u["receipt"] or {}).get("practice") or {}
+    subs = []
+    for s in subchapters(p["doc_id"], u["section_key"]):
+        mine = [i for i in items if _in_sub(i, s["sub"])]
+        r = receipts.get(s["sub"]) or {}
+        subs.append({"sub": s["sub"], "title": s["title"], "concepts": len(s["concepts"]),
+                     "target": s["target"], "pool": len(mine),
+                     "seen": sum(i["key"] in seen for i in mine),
+                     "written": bool(r), "error": r.get("error")})
+    job = next((j for j in reversed(list_builds(p["doc_id"], kind="pack").get("builds") or [])
+                if j.get("scope") == f"practice:{pack}"), None)
+    building = bool(job and job.get("status") in ("queued", "running"))
+    progress = {"done": job.get("done"), "total": job.get("total"), "phase": job.get("phase")} if building else None
+    return {"subchapters": subs, "building": building, "progress": progress}
+
+
+def build_practice(pack: str) -> dict[str, Any]:
+    """Queue the subchapter practice writer for a pack's ready chapters."""
+    with db() as conn:
+        p = conn.execute("SELECT doc_id FROM exam_packs WHERE key = %(k)s", {"k": pack}).fetchone()
+    if not p:
+        return {"error": "no such pack"}
+    job = enqueue_build(p["doc_id"], f"practice:{pack}", kind="pack", payload={"packKey": pack, "practice": True})
+    if job.get("error"):
+        return {"error": f"could not queue the practice writer: {job['error']}"}
+    return {"ok": True}
 
 
 def today(pack: str) -> dict[str, Any]:
