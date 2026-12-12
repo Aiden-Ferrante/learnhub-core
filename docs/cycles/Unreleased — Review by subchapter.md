@@ -103,3 +103,36 @@ runs `consolidate_chapter` once per chapter (one concept, one home). `write=Fals
 Applies only to new extractions; stored concepts and their review history are unchanged.
 Test so far: compiles, `tests/test_concepts.py` 19 passed. Not yet run on real data: a dry run on
 CSE-5709 chapter 8 is the next check.
+
+## Round 4 — 2026-12-12: CSE-5709 chapter 1 through the new methods (human request)
+**Extraction** (doc 427d135f…, `scope=toc:1`, Sonnet, 36 sections, 76 s). Dry run first, then write.
+63 stored concepts (backed up as CSV before writing) → 68. Intro 1.1, summary 1.7, exercises 1.8 and
+the hands-on 1.6.10 gave none. The chapter merge made 3 groups, all true duplicates: hyperparameter
+(1.4.5 + 1.6.5), squared error convexity (1.5.4 + 1.6.7), and quadratic convergence condition
+(1.6.5) + learning rate convergence bound (1.9.2 Solutions), each kept at its teaching home.
+No concept review rows or study events pointed at chapter 1 concepts, so no history was re-keyed.
+Names now mostly lower case ("supervised learning"); the old run used Title case.
+
+**Practice pools** (pack 7f9516c0…, unit 180195c0…): the practice-layer merge found nothing left to
+merge (extraction had already done it).
+
+| Subchapter | Concepts | Taught | Target | Kept |
+|---|---|---|---|---|
+| 1.1 Introduction | 0 | – | 0 | 0 |
+| 1.2 Definition of ML | 6 | 6 | 12 | 12 |
+| 1.3 Types of ML | 10 | 7 | 14 | 14 |
+| 1.4 Form of Model | 15 | 13 | 26 | 25 |
+| 1.5 Cost Function | 9 | 7 | 14 | 14 |
+| 1.6 Gradient Descent | 27 | 23 | 46 | 46 |
+
+111 items over 56 concepts; 1 judge drop (explanation gave the wrong b). Filtered out as only
+previewed: training set, anomaly detection, dimensionality reduction (one line each; "Covered in
+Chapter 7"), hypothesis, hyperparameter, squared error smoothness, Gaussian-noise likelihood, small
+learning rate, bias as weight, chord test, strict convexity (each a one-line definition in the book,
+checked against the text).
+
+Read by Claude, six random items, all keys correct: x⁽ⁱ⁾ = 4 for all i → convex, not strictly;
+iterates 5, 0, 7.5, −3.75 around 3 → diverging; all predictions high with x > 0 → w and b both
+decrease; contour order J_C < J_B < J_A; a converged sequence; target variable = price.
+Live engine (`GET /api/packs/…/units/…/practice`): 1.2–1.6 written, pools 15/17/25/15/48 (the new
+items plus the older skill-level ones). Not rendered in a signed-in browser.
